@@ -1,0 +1,286 @@
+{% extends "layout.html" %}
+{% block title %}Investigação #{{ investigation.id }}{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>Investigação #{{ investigation.id }}</h1>
+
+    <div class="card mb-4" style="background: var(--color-main);">
+        <div class="card-body">
+            <h5 class="card-title">Detalhes do Relatório Técnico</h5>
+            <hr style="border-top: 1px solid var(--color-border1);">
+            
+            <div class="card-text">
+                <p><strong>Estado:</strong> {{ investigation.status or "Aberto" }}</p>
+                <p><strong>Criada em:</strong> {{ investigation.created_at.strftime("%d/%m/%Y %H:%M") if investigation.created_at else "—" }}</p>
+                
+                <br>
+                <strong>Descrição do Incidente (RCA):</strong> 
+                
+                <div id="raw-markdown-content" style="display:none;">
+                    {{ investigation.description or "Sem descrição" }}
+                </div>
+                
+                <div id="formatted-report-content" class="content-markdown" style="color: var(--color-white); margin-top: 10px;">
+                    </div>
+            </div>
+        </div>
+    </div>
+
+    <h3>Anomalias associadas</h3>
+    {% if investigation.anomalies %}
+        <ul class="list-group mb-3">
+        {% for anomaly in investigation.anomalies %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                <span><strong>Anomalia Nº {{ anomaly.id }}:</strong> {{ anomaly.description }}</span>
+                <form action="{{ url_for('investigation.remove_anomaly', inv_id=investigation.id, anomaly_id=anomaly.id) }}" method="POST" class="mb-0">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <button type="submit" class="btn btn-danger">Remover <i class="fas fa-trash"></i></button>
+                </form>
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>Sem anomalias associadas.</p>
+    {% endif %}
+
+    <h3>Notas</h3>
+
+    {% if investigation.notes.count() > 0 %}
+        <ul class="list-group mb-3">
+        {% for note in investigation.notes %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                <span>{{ note.content }}</span>
+                <small class="text-muted">{{ note.created_at.strftime("%d/%m/%Y %H:%M") }}</small>
+                <form action="{{ url_for('investigation.delete_note', inv_id=investigation.id, note_id=note.id) }}" method="POST" class="mb-0">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <button type="submit" class="btn btn-danger">Remover <i class="fas fa-trash"></i></button>
+                </form>
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>Sem notas associadas.</p>
+    {% endif %}
+
+    <h5>Adicionar nota</h5>
+    <form action="{{ url_for('investigation.add_note', inv_id=investigation.id) }}" method="POST" class="mb-3">
+        <div class="mb-2">
+            <textarea name="content" class="form-control" rows="3" placeholder="Escreve a nota..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Adicionar <i class="fas fa-plus"></i></button>
+    </form>
+
+    <h3>Carregar novo ficheiro</h3>
+    <form action="{{ url_for('investigation.upload_file', inv_id=investigation.id) }}" method="POST" enctype="multipart/form-data" class="mb-3">
+        <div class="mb-2">
+            <input type="file" name="file" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Carregar <i class="fas fa-upload"></i></button>
+    </form>
+
+    <h3>Ficheiros associados</h3>
+    {% if investigation.files.count() > 0 %}
+        <ul class="list-group mb-3">
+        {% for file in investigation.files %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                <a href="{{ url_for('investigation.download_file', inv_id=investigation.id, file_id=file.id) }}">
+                    {{ file.filename }}
+                </a>
+                <form action="{{ url_for('investigation.delete_file', inv_id=investigation.id, file_id=file.id) }}" method="POST" class="mb-0">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <button type="submit" class="btn btn-danger">Apagar <i class="fas fa-trash"></i></button>
+                </form>
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>Sem ficheiros associados.</p>
+    {% endif %}
+
+    <button type="button" class="table-button" onclick="window.location.href='{{ url_for('investigation.list')}}'">
+        Voltar <i class="fas fa-arrow-left"></i>
+    </button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/default.min.css">
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
+
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const rawMarkdownEl = document.getElementById('raw-markdown-content');
+        const targetDisplayEl = document.getElementById('formatted-report-content');
+        
+        if (rawMarkdownEl && targetDisplayEl) {
+            let rawText = rawMarkdownEl.textContent;
+            
+            // Corrige quebras de linha literais (\n textuais em strings de logs)
+            rawText = rawText.replace(/\\n/g, '\n');
+            
+            // Processa o Markdown -> HTML Sanitizado
+            const rendered = marked.parse(rawText || '');
+            const safeHtml = DOMPurify.sanitize(rendered);
+            
+            // Injeta na View
+            targetDisplayEl.innerHTML = safeHtml;
+            
+            // Ativa coloração de blocos de código se existirem logs colados
+            if (window.hljs) {
+                hljs.highlightAll();
+            }
+        }
+    });
+</script>
+
+<style>
+    .table-button {
+        background-color: var(--color-secondary);
+        cursor: pointer;
+        text-decoration: none;
+    }
+/* ---------- INVESTIGATION PAGE ---------- */
+
+.container {
+  color: var(--color-text);
+  background: var(--color-main);
+  padding: 20px;
+  border-radius: 10px;
+}
+
+h1, h3, h5 {
+  color: var(--color-white);
+  margin-bottom: 15px;
+}
+
+.card {
+  border: 1px solid var(--color-border1);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.card-body p {
+  margin: 6px 0;
+  color: var(--color-white);
+  white-space: pre-wrap;   
+  word-wrap: break-word;  
+  font-family: inherit; 
+}
+
+.content-markdown p {
+  margin: 0 0 1em 0;
+  color: var(--color-text);
+}
+.content-markdown h3 {
+  color: var(--color-white);
+  margin-top: 20px;
+  margin-bottom: 10px;
+  font-size: 1.3em;
+}
+.content-markdown ul, .content-markdown ol {
+  margin-bottom: 1em;
+  padding-left: 20px;
+  color: var(--color-text);
+}
+.content-markdown li {
+  margin-bottom: 4px;
+}
+.content-markdown strong {
+  color: var(--color-white);
+}
+
+.list-group {
+  border: none;
+}
+
+.list-group-item {
+    color: var(--color-text);
+    border: 1px solid var(--color-border1);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-column-gap: 10px;
+    white-space: pre-wrap;   /* preserva \n e \t */
+    word-wrap: break-word;   /* evita overflow horizontal */
+    font-family: inherit; 
+}
+
+.list-group-item a {
+  color: var(--color-gpt3); /* verde para destacar links */
+  text-decoration: none;
+  font-weight: 500;
+  
+}
+
+.list-group-item a:hover {
+  text-decoration: underline;
+}
+
+form button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+
+.btn-primary {
+  background-color: var(--color-gpt4);
+  border: none;
+  transition: background 0.2s;
+}
+
+.btn-primary:hover {
+  background-color: var(--color-secondary);
+}
+
+.btn-danger {
+  background-color: #b91c1c;
+  border: none;
+}
+
+.btn-danger:hover {
+  background-color: #dc2626;
+}
+
+textarea.form-control {
+  background: var(--color-main);
+  border: 1px solid var(--color-border1);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 10px;
+}
+
+textarea.form-control:focus {
+  outline: none;
+  border-color: var(--color-gpt3);
+  box-shadow: 0 0 0 2px rgba(95,195,25,0.4);
+}
+
+input[type="file"] {
+  background: var(--color-main);
+  color: var(--color-text);
+  border: 1px solid var(--color-border1);
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.table-button {
+  background: var(--color-button-hover);
+  color: var(--color-text);
+  border-radius: 8px;
+  padding: 10px 14px;
+  transition: background 0.2s;
+  margin-top: 15px;
+}
+
+.table-button:hover {
+  background: var(--color-gpt3);
+  color: #fff;
+}
+
+</style>
+{% endblock %}

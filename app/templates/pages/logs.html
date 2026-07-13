@@ -1,0 +1,133 @@
+{% extends 'layout.html' %}
+{% from 'components/pagination.html' import pagination_nav %}
+{% block title %}Logs (Sysmon LMD){% endblock %}
+
+{% block content %}
+  <h2>Logs (Windows Sysmon / LMD)</h2>
+
+  <form method="get" action="{{ url_for('log.list_logs') }}" class="search-form">
+    <!-- Substituição de métricas irrelevantes (Provider/Level) por eixos centrais do Sysmon -->
+    <input type="text" name="user" placeholder="User (ex: SYSTEM)" value="{{ request.args.get('user','') }}">
+    <input type="text" name="computer" placeholder="Computer" value="{{ request.args.get('computer','') }}">
+    <input type="text" name="event_id" placeholder="Event ID" value="{{ request.args.get('event_id','') }}">
+    <input type="text" name="q" placeholder="Cmd, ficheiro ou alvo..." value="{{ request.args.get('q','') }}">
+
+    <label>De:</label>
+    <input type="datetime-local" name="from" value="{{ request.args.get('from','') }}">
+    <label>Até:</label>
+    <input type="datetime-local" name="to" value="{{ request.args.get('to','') }}">
+
+    <button type="submit"><i class="fa fa-search"></i></button>
+  </form>
+
+  <div class="table-responsive">
+    <table id="logsTable" class="table-data">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>User</th>
+          <th>Computer</th>
+          <th>Event ID</th>
+          <th>Detalhes Técnicos</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in logs %}
+          <tr>
+            <!-- Fallback para UtcTime caso a formatação @timestamp falhe -->
+            <td class="mono">{{ l.get('@timestamp', l.get('UtcTime', '-')) }}</td>
+            <td>{{ l.get('User', '-') }}</td>
+            <td>{{ l.get('Computer', '-') }}</td>
+            
+            <!-- Tratamento de limpeza para o problema de tipagem (10.0 -> 10) -->
+            <td>{{ l.get('EventID', '-') | string | replace('.0', '') }}</td>
+            
+            <!-- Condicional em cascata: como não há 'message', procuramos o valor mais rico -->
+            <td class="descricao mono">
+              {% if l.get('CommandLine') and l.get('CommandLine')|string|lower != 'nan' %}
+                <strong>Cmd:</strong> {{ l.get('CommandLine') }}
+              {% elif l.get('TargetObject') and l.get('TargetObject')|string|lower != 'nan' %}
+                <strong>Target:</strong> {{ l.get('TargetObject') }}
+              {% elif l.get('TargetFilename') and l.get('TargetFilename')|string|lower != 'nan' %}
+                <strong>File:</strong> {{ l.get('TargetFilename') }}
+              {% elif l.get('Image') and l.get('Image')|string|lower != 'nan' %}
+                <strong>Image:</strong> {{ l.get('Image') }}
+              {% else %}
+                -
+              {% endif %}
+            </td>
+            <td>
+              <button
+                class="table-button"
+                data-index="{{ l._index }}"
+                data-id="{{ l._id }}"
+                onclick="confirmCreateAnomaly(this)">
+                Criar anomalia
+              </button>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6">Nenhum log encontrado no Elasticsearch.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {{ pagination_nav(pagination, 'log.list_logs', start_page, end_page, args=args) }}
+
+<script>
+  function confirmCreateAnomaly(btn) {
+    const indexName = btn.dataset.index;
+    const docId = btn.dataset.id;
+    if (!indexName || !docId) {
+      alert("Index ou ID do documento não especificado na tabela.");
+      return;
+    }
+    showModal({
+      title: 'Criar Anomalia Manual',
+      body: `Pretende submeter este log do Sysmon para auditoria? Selecione a severidade inicial:
+      <select id="severitySelect" required style="margin-top:10px; width:100%; padding:5px;">
+        <option value="low">Baixa</option>
+        <option value="medium">Média</option>
+        <option value="high">Alta</option>
+        <option value="critical">Crítica</option>
+      </select>`,
+      actions: [
+        {
+          label: 'Criar',
+          onClick: () => {
+            const severity = document.getElementById("severitySelect").value;
+            fetch('/logs-view/create_anomaly', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ index: indexName, id: docId, severity: severity })
+            }).then(response => {
+              if (response.ok) {
+                alert("Anomalia criada com sucesso. A investigação foi escalada.");
+              } else {
+                alert("Falha crítica ao criar anomalia. Verifique a consola do servidor.");
+                console.error(response);
+              }
+            });
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+</script>
+<style>
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 14px;
+    white-space: pre-wrap;
+  }
+  .search-form input, .search-form select {
+    margin-right: 5px;
+    padding: 5px;
+  }
+</style>
+{% endblock %}

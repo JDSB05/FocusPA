@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+  <title>{% block title %}Dashboard{% endblock %}</title>
+
+  <!-- CSS base -->
+  <link rel="stylesheet" href="/static/css/style.css">
+
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" integrity="sha512-z3gLpd7yknf1YoNbCzqRKc4qyor8gaKU1qmn+CShxbuBusANI9QpRohGBreCFkKxLhei6S9CQXFEbbKuqLg0DA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+  <!-- Toastify -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+</head>
+<body>
+  {% include 'components/modal.html' %}
+  <!-- Sidebar unificado -->
+  <nav id="sidebar">
+    <div class="float-top">
+      <div class="sidebar-controls">
+        <span class="logo">FOCUS-PA</span>
+        <button class="hide-sidebar" id="hide-sidebar">
+          <i class="fa fa-chevron-left"></i>
+        </button>
+
+      </div>
+  
+      <!-- Navbar principal dentro do sidebar -->
+      <div>
+        <ul class="conversations">
+          <li>
+            <button class="conversation-button" onclick="location.href='/'"><i class="fa-solid fa-chart-line"></i>
+              Dashboard</button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/anomalies/'"><i
+                class="fa-solid fa-exclamation-triangle"></i> Anomalias</button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/investigations'"><i
+                class="fa-solid fa-magnifying-glass"></i> Investigações</button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/policies/'"><i
+                class="fa-solid fa-file-contract"></i> Políticas</button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/access-control'"><i
+                class="fa-solid fa-user-lock"></i> Controlo de Acesso</button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/compliance'"><i
+                class="fa-solid fa-check-circle"></i> Conformidade</button>
+          </li>
+          <li class="nav-item">
+            <button class="conversation-button" onclick="location.href='/logs-view'">
+              <i class="fa fa-list"></i>Logs
+            </button>
+          </li>
+          <li>
+            <button class="conversation-button" onclick="location.href='/chat'"><i class="fa-solid fa-comments"></i>
+              Chat</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="user-menu">
+      <button>
+        <i class="user-icon">
+          {%- if current_user.is_authenticated -%}
+          {{ current_user.username[0]|upper }}
+          {%- else -%}
+          U
+          {%- endif -%}
+        </i>
+        {%- if current_user.is_authenticated -%}
+        {{ current_user.username }}
+        {%- else -%}
+        Convidado
+        {%- endif -%}
+        <i class="fa fa-ellipsis dots"></i>
+      </button>
+      <ul>
+        <li>
+            <button onclick="location.href='/security_policy/page'">
+              Políticas de Segurança
+            </button>
+          </li>
+        <li><button onclick="location.href='/logout'">Sair</button></li>
+      </ul>
+    </div>
+  </nav>
+
+  <!-- Conteúdo principal -->
+  <main id="main">
+    <div id="flash-list">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <ul style="display: none;">
+            {% for category, message in messages %}
+              <li data-category="{{ category }}">{{ message }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      {% endwith %}
+      </div>
+    {% block content %}
+    {% endblock %}
+  </main>
+
+  <!-- Toastify Flash messages -->
+  <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+  <script>
+    // Helper to show a toast in a consistent style
+    function showFlashToast(category, message) {
+      const c = (category || '').toString().toLowerCase();
+      let bg;
+      switch (c) {
+        case 'erro':
+        case 'error':
+          bg = "#e74c3c"; break;
+        case 'sucesso':
+        case 'success':
+          bg = "#2ecc71"; break;
+        case 'aviso':
+        case 'warning':
+          bg = "#f39c12"; break;
+        default:
+          bg = "#3498db";
+      }
+      Toastify({
+        text: message,
+        duration: 5000,
+        gravity: "top",
+        position: "right",
+        style: { fontSize: "25px", padding: "20px 30px", fontFamily: "Tahoma" },
+        backgroundColor: bg,
+        stopOnFocus: true
+      }).showToast();
+    }
+
+    // Helpers to persist flashes across reloads
+    const FLASH_KEY = 'pending_flashes';
+    function readPendingFlashes() {
+      try { return JSON.parse(sessionStorage.getItem(FLASH_KEY) || '[]'); } catch { return []; }
+    }
+    function writePendingFlashes(list) {
+      try { sessionStorage.setItem(FLASH_KEY, JSON.stringify(list || [])); } catch {}
+    }
+
+    // Render flashes included in the initial HTML (hidden list)
+    document.addEventListener('DOMContentLoaded', function () {
+      const navEntries = performance.getEntriesByType && performance.getEntriesByType('navigation');
+      const navType = (navEntries && navEntries[0] && navEntries[0].type) || (performance.navigation && performance.navigation.type === 1 ? 'reload' : 'navigate');
+
+      // If this load is a reload, replay any stored flashes
+      if (navType === 'reload') {
+        const stored = readPendingFlashes();
+        if (Array.isArray(stored) && stored.length) {
+          stored.forEach(({category, message}) => { if (message) showFlashToast(category, message); });
+          writePendingFlashes([]);
+        }
+      } else {
+        // On normal navigation, clear any stale stored flashes
+        writePendingFlashes([]);
+      }
+
+      const flashList = document.getElementById('flash-list');
+      if (flashList) {
+        flashList.querySelectorAll('li').forEach(li => {
+          const category = li.dataset.category;
+          const message = li.textContent.trim();
+          if (message) showFlashToast(category, message);
+        });
+      }
+    });
+
+    // Globally wrap fetch to pull flashes after any API response
+    (function(){
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async function(...args) {
+        const res = await origFetch(...args);
+        try {
+          const fr = await origFetch('/flashes', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+          if (fr.ok) {
+            const data = await fr.json();
+            if (Array.isArray(data) && data.length) {
+              // Persist for potential replay after reload
+              const pending = readPendingFlashes();
+              data.forEach(arr => {
+                const category = Array.isArray(arr) ? arr[0] : (arr && arr.category);
+                const message  = Array.isArray(arr) ? arr[1] : (arr && arr.message);
+                if (message) {
+                  pending.push({ category: category || 'Info', message });
+                  // Show immediately as well
+                  showFlashToast(category || 'Info', message);
+                }
+              });
+              writePendingFlashes(pending);
+            }
+          }
+        } catch (e) { /* ignore */ }
+        return res;
+      }
+    })();
+  </script>
+  <script src="/static/js/script.js"></script>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', function () {
+      var user = document.querySelector('input[name="username"]').value;
+      localStorage.setItem('username', user);
+    });
+  </script>
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const storedUser = localStorage.getItem('username');
+    if (storedUser) {
+      const icon = document.querySelector('.user-icon');
+      const btn  = icon.closest('button');
+      // Atualiza a letra no ícone
+      icon.textContent = storedUser.charAt(0).toUpperCase();
+      // Atualiza o texto junto ao ícone
+      btn.childNodes[2].nodeValue = ' ' + storedUser;
+    }
+  });
+</script>
+<script>
+  function showModal({ title = '', body = '', actions = [], hideAct = true }) {
+    document.getElementById('modal-title').innerHTML = title;
+    document.getElementById('modal-body').innerHTML  = body;
+    const actionsContainer = document.getElementById('modal-actions');
+    actionsContainer.innerHTML = '';
+    actions.forEach(action => {
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = action.label;
+      if (hideAct) btn.onclick = () => { action.onClick(); hideModal(); };
+      else btn.onclick = () => { action.onClick(); };
+      actionsContainer.appendChild(btn);
+    });
+    document.getElementById('generic-modal').style.display = 'flex';
+    // Fechar no ESC ou ao clicar fora
+    document.addEventListener('keydown', escListener);
+  }
+
+  function hideModal() {
+    document.getElementById('generic-modal').style.display = 'none';
+    document.removeEventListener('keydown', escListener);
+  }
+
+  function escListener(e) {
+    if (e.key === 'Escape') hideModal();
+  }
+
+  // Fechar ao clicar no X
+  document.getElementById('modal-close').addEventListener('click', hideModal);
+  // Fechar ao clicar fora da caixa
+  document.getElementById('generic-modal').addEventListener('click', e => {
+    if (e.target.id === 'generic-modal') hideModal();
+  });
+</script>
+
+  {% block scripts %}
+  {% endblock %}
+</body>
+</html>

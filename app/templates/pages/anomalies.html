@@ -1,0 +1,211 @@
+{% extends 'layout.html' %}
+{% from 'components/pagination.html' import pagination_nav %}
+{% block title %}Anomalias{% endblock %}
+{% block content %}
+<div class="container">
+  <h1>Anomalias</h1>
+
+  <form method="get" action="{{ url_for('anomaly.list_anomalies') }}" class="search-form">
+    <select name="severity">
+      <option value="">Severidade</option>
+      <option value="low" {{ 'selected' if request.args.get('severity') == 'low' else '' }}>Baixa</option>
+      <option value="medium" {{ 'selected' if request.args.get('severity') == 'medium' else '' }}>Média</option>
+      <option value="high" {{ 'selected' if request.args.get('severity') == 'high' else '' }}>Alta</option>
+    </select>
+
+    <select name="state">
+      <option value="">Estado</option>
+      <option value="resolved" {{ 'selected' if request.args.get('state') == 'resolved' else '' }}>Resolvidos</option>
+      <option value="unresolved" {{ 'selected' if request.args.get('state') == 'unresolved' else '' }}>Pendentes</option>
+    </select>
+
+    <input type="date" name="date" value="{{ request.args.get('date','') }}">
+
+    <button type="submit"><i class="fa fa-search"></i></button>
+  </form>
+
+  <div class="table-responsive" id="anomaliesTable">
+    <table class="table-data">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Fonte</th>
+          <th>Descrição</th>
+          <th>Severidade</th>
+          <th>Resolvido</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in anomalies %}
+       <tr>
+          <td>{{ a.timestamp.strftime('%Y‑%m‑%d %H:%M:%S') }}</td>
+          <td>{{ a.source }}</td>
+          <td class="descricao">{{ a.description }}</td>
+          <td>{% if a.severity == 'high' %}<span class="badge high">Alta</span>{% elif a.severity == 'medium' %}<span class="badge medium">Média</span>{% else %}<span class="badge low">Baixa</span>{% endif %}</td>
+          <td>
+            {{ (
+              '<span style="background-color: rgba(128, 128, 128, 0.486); border-radius: 5px; padding: 5px">'
+              + ('Sim <i style="color: green;" class="fas fa-check"></i>' if a.resolved else 'Não <i style="color: red;" class="fas fa-times"></i>')
+              + '</span>'
+            ) | safe }}
+          </td>
+          <td class="acoes">
+            <button class="table-button" onclick="showModal({
+            title: 'Confirmar resolução',
+            body: '<p>Tens a certeza que queres marcar esta anomalia como resolvida?</p>',
+            actions: [
+              { label: 'Marcar como resolvido',  onClick: () => { 
+                  fetch(`/anomalies/{{ a.id }}/resolve`, { method: 'POST' })
+                    .then(() => location.reload());
+                }
+              },
+              { label: 'Cancelar', onClick: () => {} },
+            ]
+          })">
+              Marcar como resolvido <i class="fas fa-check"></i>
+            </button>
+
+            <button class="table-button" onclick="showModal({
+                    title: 'Iniciar Investigação',
+                    body: '<p>{% if a.investigacao %}A anomalia já tem investigação associada, deseja continuar?{% else %}Queres iniciar uma investigação com base nesta anomalia?{% endif %}</p>',
+                    actions: [
+                    { label: 'Iniciar', onClick: () => {
+                      fetch(`/investigations/start/{{ a.id }}`, { method: 'POST' })
+                        .then(() => location.reload());
+                      }},
+                    { label: 'Cancelar', onClick: () => {} },
+                    ]
+                  })">
+              Iniciar investigação <i class="fas fa-play"></i>
+            </button>
+
+            <button class="table-button" onclick="showEditSeverityModal({{ a.id }}, '{{ a.severity }}')">
+              Editar severidade <i class="fas fa-edit"></i>
+            </button>
+            <button class="table-button" onclick="showAddToInvestigationModal({{ a.id }})">
+              Adicionar a investigação
+            </button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6">Nenhuma anomalia registada.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {{ pagination_nav(pagination, 'anomaly.list_anomalies', start_page, end_page, args=args) }}
+  </div>
+</div>
+<script>
+function showAddToInvestigationModal(anomalyId) {
+  // Fetch das investigações existentes
+  fetch('/investigations/dropdown')
+    .then(response => response.json())
+    .then(investigations => {
+      const options = investigations.map(i => `<option value="${i.id}">${i.title}</option>`).join('');
+      showModal({
+        title: 'Adicionar a Investigação',
+        body: `
+          <p>Escolhe a investigação à qual queres adicionar esta anomalia:</p>
+          <select id="investigationSelect" class="form-select w-100">
+            ${options}
+          </select>
+        `,
+        actions: [
+          { 
+            label: 'Adicionar', 
+            onClick: () => {
+              const selectedInvestigationId = document.getElementById('investigationSelect').value;
+              fetch(`/investigations/${selectedInvestigationId}/add_anomaly/${anomalyId}`, {
+                method: 'POST',
+              })
+              .then(res => {
+                if (!res.ok) throw new Error('Falhou a associação');
+                location.reload();
+              })
+            } 
+          },
+          { label: 'Cancelar', onClick: () => {} }
+        ]
+      });
+    });
+}
+function showEditSeverityModal(anomalyId, currentSeverity) {
+  const options = `
+    <option value="low" ${currentSeverity === "low" ? "selected" : ""}>Baixa</option>
+    <option value="medium" ${currentSeverity === "medium" ? "selected" : ""}>Média</option>
+    <option value="high" ${currentSeverity === "high" ? "selected" : ""}>Alta</option>
+  `;
+
+  showModal({
+    title: 'Editar Severidade',
+    body: `
+      <p>Escolhe a nova severidade para esta anomalia:</p>
+      <select id="severitySelect" class="form-select w-100">
+        ${options}
+      </select>
+    `,
+    actions: [
+      { 
+        label: 'Salvar', 
+        onClick: () => {
+          const selectedSeverity = document.getElementById('severitySelect').value;
+          fetch(`/anomalies/${anomalyId}`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ severity: selectedSeverity })
+          })
+          .then(res => {
+            if (!res.ok) throw new Error('Falhou a atualização');
+            if (!res.ok) console.log(res);
+            location.reload();
+          });
+        }
+      },
+      { label: 'Cancelar', onClick: () => {} }
+    ]
+  });
+}
+function showAddToInvestigationModal(anomalyId) {
+  // Fetch das investigações existentes
+  fetch('/investigations/dropdown')
+    .then(response => response.json())
+    .then(investigations => {
+      const options = investigations.map(i => `<option value="${i.id}">${i.title}</option>`).join('');
+      showModal({
+        title: 'Adicionar a Investigação',
+        body: `
+          <p>Escolhe a investigação à qual queres adicionar esta anomalia:</p>
+          <select id="investigationSelect" class="form-select w-100">
+            ${options}
+          </select>
+        `,
+        actions: [
+          { 
+            label: 'Adicionar', 
+            onClick: () => {
+              const selectedInvestigationId = document.getElementById('investigationSelect').value;
+              fetch(`/investigations/${selectedInvestigationId}/add_anomaly/${anomalyId}`, {
+                method: 'POST',
+              })
+              .then(res => {
+                if (!res.ok) throw new Error('Falhou a associação');
+                location.reload();
+              })
+            } 
+          },
+          { label: 'Cancelar', onClick: () => {} }
+        ]
+      });
+    });
+}
+</script>
+
+<style>
+/* estilos específicos desta página (se necessário) */
+</style>
+{% endblock %}

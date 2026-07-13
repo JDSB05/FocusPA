@@ -1,0 +1,88 @@
+{% extends 'layout.html' %}
+{% from 'components/pagination.html' import pagination_nav %}
+{% block title %}Forense{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>Investigações</h1>
+
+    <form method="get" action="{{ url_for('investigation.list') }}" class="search-form">
+        <select name="state">
+            <option value="">Estado</option>
+            <option value="open" {{ 'selected' if request.args.get('state') == 'open' else '' }}>Aberto</option>
+            <option value="closed" {{ 'selected' if request.args.get('state') == 'closed' else '' }}>Concluído</option>
+        </select>
+
+        <input type="date" name="date" value="{{ request.args.get('date','') }}">
+
+        <button type="submit"><i class="fa fa-search"></i></button>
+    </form>
+
+    <div class="table-responsive" id="investigationsTable">
+        <table class="table-data">
+            <thead>
+                <tr>
+                    <th>Título</th>
+                    <th>Responsável</th>
+                    <th>Data de início</th>
+                    <th>Última atualização</th>
+                    <th>Estado</th>
+                    <th>Anomalias</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in investigations %}
+                <tr>
+                    <td>{{ i.title }}</td>
+                    <td>{{ i.responsible.username if i.responsible else 'Não definido' }}</td>
+                    <td>{{ i.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td>{{ i.updated_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td>
+                        {% if i.state == 'open' %}<span class="badge bg-warning" style="background-color: rgba(128, 128, 128, 0.486); border-radius: 5px; padding: 5px">Aberto <i style="color: rgb(255, 0, 0);" class="fas fa-exclamation"></i></span>{% endif %}
+                        {% if i.state == 'closed' %}<span class="badge bg-success" style="background-color: rgba(128, 128, 128, 0.486); border-radius: 5px; padding: 5px">Concluído <i style="color: green;" class="fas fa-check"></i></span>{% endif %}
+                    </td>
+                    <td>
+                        {{ i.anomalies|length }}
+                        {% if i.anomalies|length > 0 %}
+                        (Críticas: {{ i.anomalies|selectattr("severity", "equalto", "high")|list|length }})
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if i.state != 'closed' %}
+                        <button class="table-button" onclick="showModal({
+                                title: 'Concluir Investigação',
+                                body: '<p>Tens a certeza que queres concluir esta investigação?</p>',
+                                actions: [
+                                    { label: 'Concluir', onClick: () => {
+                                        fetch(`/investigations/{{ i.id }}/complete`, { method: 'POST' })
+                                            .then(() => location.reload());
+                                    }},
+                                    { label: 'Cancelar', onClick: () => {} }
+                                ]
+                            })">Concluir <i class="fas fa-check"></i></button>
+                        {% endif %}
+                        
+                        <button type="button" class="table-button"
+                                onclick="window.location.href='{{ url_for('investigation.detail', id=i.id) }}'">
+                            Ver <i class="fas fa-eye"></i>
+                        </button>
+
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6">Nenhuma investigação registada.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {{ pagination_nav(pagination, 'investigation.list', start_page, end_page, args=args) }}
+    </div>
+</div>
+
+<style>
+  .badge { font-size: 0.9rem; }
+</style>
+{% endblock %}

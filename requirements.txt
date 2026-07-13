@@ -1,0 +1,53 @@
+﻿# ==============================================================================
+# FOCUS-PA LogLLM - Dependencias Python (env conda: focus-gpu)
+# ==============================================================================
+#
+# IMPORTANTE: PyTorch e transformers sao instalados via pip com CUDA 13.0
+# (torch 2.12.0+cu130). torchvision/torchaudio NAO sao necessarios.
+#
+# GPU alvo: NVIDIA RTX 5090 (32 GB) | Auditado a 2026-07-13: todas as
+# dependencias abaixo sao importadas por codigo do projeto (ou sao drivers
+# de runtime); lixo removido (langchain_community, opensearch-py, gunicorn,
+# flask-cors, torchvision, torchaudio).
+# ==============================================================================
+
+# Core ML & Quantizacao
+peft==0.19.1              # LoRA fine-tuning
+bitsandbytes==0.49.2      # 4-bit NF4 (LogLLM: Llama-3-8B quantizado, validado)
+accelerate==1.13.0        # device_map / integracao bnb
+
+# Utilidades
+pandas>=1.5.0
+scikit-learn>=1.0.0       # eval.py (metricas)
+tqdm>=4.60.0
+numpy>=1.21.0
+psutil>=5.10.0            # usado apenas pelos .bat de diagnostico (setup/)
+
+# Flask Application Stack (app/)
+flask>=3.0.0
+flask-login>=0.6.0
+flask-sqlalchemy>=3.0.0
+flask-migrate>=4.0.0
+werkzeug>=3.0.0
+psycopg2-binary>=2.9.0    # driver PostgreSQL (sem import direto)
+
+# RAG, Pesquisa & Embeddings (app/services/, mcp_server.py)
+chromadb>=0.4.0
+elasticsearch>=8.0.0
+sentence-transformers>=2.2.0
+
+# LLM & Investigacao agentica (soc_investigator, rag_controller)
+ollama>=0.1.0
+mcp>=0.1.0
+json-repair>=0.1.0        # reparacao do JSON dos relatorios RCA
+tiktoken>=0.5.0           # contagem de tokens (metrics)
+
+# Processamento de documentos (upload de policies)
+pymupdf>=1.23.0           # fitz
+python-docx>=0.8.11       # requer lxml
+lxml>=4.9.0
+
+# Agendamento & Config
+apscheduler>=3.10.0
+python-dotenv>=1.0.0      # app/.env
+requests>=2.28.0

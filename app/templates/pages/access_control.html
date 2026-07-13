@@ -1,0 +1,102 @@
+{% extends 'layout.html' %}
+{% block title %}Controlo de Acesso{% endblock %}
+
+
+
+{% block content %}
+<h2>Controlo de Acesso</h2>
+<form method="get" action="{{ url_for('main.access_control') }}" class="search-form">
+  <input type="text" id="search" name="q" placeholder="Pesquisar..." value="{{ request.args.get('q','') }}">
+  <button type="submit"><i class="fa fa-search"></i></button>
+</form>
+<div class="table-responsive">
+  <table id="logTable" class="table-data">
+    <thead>
+      <tr>
+        <th>Utilizador</th>
+        <th>Ação</th>
+        <th>Recurso</th>
+        <th>IP</th>
+        <th>Quando</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+      <tr>
+        <td>{{ log.user.username if log.user else '—' }}</td>
+        <td>{{ log.action }}</td>
+        <td>{{ log.resource or '-' }}</td>
+        <td>{{ log.ip_address or '-' }}</td>
+        <td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="5">Nenhum registo de acesso encontrado.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="chart-grid">
+  <div class="chart-container">
+    <h3>Frequência de Ações</h3>
+    <canvas id="actionChart"></canvas>
+  </div>
+  <div class="chart-container">
+    <h3>Histograma de acessos (últimos 7 dias)</h3>
+    <canvas id="dailyChart"></canvas>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // Filtro de pesquisa simples
+  document.getElementById('search').addEventListener('keyup', function () {
+    var filter = this.value.toLowerCase();
+    document.querySelectorAll('#logTable tbody tr').forEach(function (row) {
+      var text = row.textContent.toLowerCase();
+      row.style.display = text.indexOf(filter) > -1 ? '' : 'none';
+    });
+  });
+
+  // Dados para gráficos, fornecidos pelo controlador
+  const actionCounts = {{ action_counts| tojson }};
+  const dailyLabels = {{ daily_labels| tojson }};
+  const dailyValues = {{ daily_counts| tojson }};
+
+  // Gráfico de barras: ações
+  const ctx1 = document.getElementById('actionChart').getContext('2d');
+  new Chart(ctx1, {
+    type: 'bar',
+    data: {
+      labels: Object.keys(actionCounts),
+      datasets: [{
+        label: 'Frequência',
+        data: Object.values(actionCounts),
+        backgroundColor: '#6A5ACD'
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+
+  // Histograma: acessos por dia
+  const ctx2 = document.getElementById('dailyChart').getContext('2d');
+  new Chart(ctx2, {
+    type: 'bar',
+    data: {
+      labels: dailyLabels,
+      datasets: [{
+        label: 'Número de acessos',
+        data: dailyValues,
+        backgroundColor: '#20B2AA'
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+</script>
+<style>
+/* estilos específicos desta página (se necessário) */
+</style>
+{% endblock %}

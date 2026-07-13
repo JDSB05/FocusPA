@@ -1,0 +1,15 @@
+.venv/
+app/__pycache__/
+app/controllers/__pycache__/
+app/routes/__pycache__/
+app/services/__pycache__/
+app/utils/__pycache__/
+chroma_db/
+uploads/
+app/policy.json
+metrics/llm_metrics.csv
+LMD/
+Meta-Llama-3-8b/
+bert-base-uncased/
+metrics/
+__pycache__/

@@ -1,0 +1,181 @@
+{% extends 'layout.html' %}
+{% block title %}Dashboard de Anomalias{% endblock %}
+
+{% block styles %}
+<style>
+</style>
+{% endblock %}
+
+{% block content %}
+<h2>Dashboard</h2>
+<div class="dashboard-container">
+  <!-- Indicador de conformidade -->
+  <div class="gauge-card dashboard-card">
+    <h3>Taxa de Conformidade (Isto significa que {{ compliance_rate }}% dos casos de anomalias estão em conformidade, ou já se encontram resolvidos)</h3>
+    <div class="chart-container">
+      <canvas id="complianceGauge"></canvas>
+    </div>
+    <p style="text-align:center">{{ compliance_rate }}%</p>
+  </div>
+
+  <!-- Gráfico de linhas -->
+  <div class="chart-card dashboard-card">
+    <h3>Anomalias por dia (últimos 14 dias)</h3>
+    <div class="chart-container">
+      <canvas id="anomalyChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Gráfico de barras -->
+  <div class="chart-card dashboard-card">
+    <h3>Anomalias por severidade</h3>
+    <div class="chart-container">
+      <canvas id="severityChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Gráfico de donut -->
+  <div class="chart-card dashboard-card">
+    <h3>Resolvidas vs Pendentes</h3>
+    <div class="chart-container">
+      <canvas id="statusChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Tabela -->
+<div class="table-card">
+  <h3>Anomalias mais recentes</h3>
+  <div class="table-responsive">
+  <table class="table-data">
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Fonte</th>
+        <th>Descrição</th>
+        <th>Severidade</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in top_anomalies %}
+      <tr>
+        <td>{{ a.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        <td>{{ a.source }}</td>
+        <td class="descricao">{{ a.description }}</td>
+        <td>{% if a.severity == 'high' %}<span class="badge high">Alta</span>{% elif a.severity == 'medium' %}<span class="badge medium">Média</span>{% else %}<span class="badge low">Baixa</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  const labels = {{ chart_labels|tojson }} || [];
+  const data   = {{ chart_data|tojson }} || [];
+  const severityCounts = {{ severity_counts|tojson }};
+  const statusCounts   = {{ status_counts|tojson }};
+  const complianceRate = {{ compliance_rate }};
+
+  const createChart = (ctx, type, data, options = {}) =>
+    new Chart(ctx, {
+      type: type,
+      data: data,
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        ...options
+      }
+    });
+
+  // Anomalias por dia (linha)
+  createChart(document.getElementById('anomalyChart').getContext('2d'), 'line', {
+    labels: labels,
+    datasets: [{
+      label: 'Anomalias',
+      data: data,
+      fill: false,
+      tension: 0.1,
+      backgroundColor: 'rgba(75, 192, 192, 0.2)',
+      borderColor: 'rgba(75, 192, 192, 1)'
+    }]
+  }, {
+    scales: {
+      y: {
+        ticks: {
+          callback: value => Number.isInteger(value) ? value : null
+        }
+      }
+    }
+  });
+
+  // Anomalias por severidade (barras)
+  createChart(document.getElementById('severityChart').getContext('2d'), 'bar', {
+    labels: Object.keys(severityCounts),
+    datasets: [{
+      label: 'Contagem',
+      data: Object.values(severityCounts),
+      backgroundColor: ['#FFD700', '#FFA500', '#FF4500']
+    }]
+  }, {
+    responsive: true,
+    maintainAspectRatio: false,
+    aspectRatio: 1,
+    scales: {
+      y: {
+        ticks: {
+          callback: value => Number.isInteger(value) ? value : null
+        }
+      }
+    }
+  });
+
+  // Resolvidas vs Pendentes (donut)
+  createChart(document.getElementById('statusChart').getContext('2d'), 'doughnut', {
+    labels: Object.keys(statusCounts),
+    datasets: [{
+      data: Object.values(statusCounts),
+      backgroundColor: ['#00C49A', '#FF6A6A']
+    }]
+  }, {
+    responsive: true,
+    maintainAspectRatio: false,
+    aspectRatio: 1,
+    plugins: {
+      tooltip: {
+        callbacks: {
+          label: ctx => ctx.label + ': ' + Math.round(ctx.parsed)
+        }
+      }
+    }
+  });
+
+  // Gauge de Conformidade
+  createChart(document.getElementById('complianceGauge').getContext('2d'), 'doughnut', {
+    labels: ['Conformidade', 'Restante'],
+    datasets: [{
+      data: [complianceRate, 100 - complianceRate],
+      backgroundColor: ['#00BFFF', '#f0f0f0'],
+      borderWidth: 0
+    }]
+  }, {
+    responsive: true,
+    maintainAspectRatio: false,
+    aspectRatio: 1,
+    circumference: 180,
+    rotation: 270,
+    cutout: '70%',
+    plugins: { 
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: ctx => ctx.label + ': ' + Math.round(ctx.parsed)
+        }
+      }
+    }
+  });
+</script>
+{% endblock %}
