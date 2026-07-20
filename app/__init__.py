@@ -24,6 +24,7 @@ from .routes import (
     accesslog_bp,
     rag_bp,
     log_bp,
+    settings_bp,
 )
 from .model import Anomaly, User, create_test_anomalies, create_investigation
 from dotenv import load_dotenv
@@ -35,6 +36,48 @@ else:
 
 LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-r1")
 LLM_MODEL_LIGHT = os.getenv("LLM_MODEL_LIGHT", "deepseek-coder-v2")
+
+def start_mcp_server_if_needed():
+    """Arranca o mcp_server.py automaticamente com a app (MCP_AUTOSTART=1,
+    por omissão ativo). Se a porta 9400 já estiver ocupada (arrancado à mão
+    ou por outra instância), não faz nada. O guard FOCUSPA_MCP_AUTOSPAWNED
+    evita duplo arranque com o reloader do Flask (o filho herda o env)."""
+    if os.getenv("MCP_AUTOSTART", "1").strip().lower() in ("0", "false", "no"):
+        return
+    if os.environ.get("FOCUSPA_MCP_AUTOSPAWNED") == "1":
+        return
+
+    import socket
+    mcp_port = int(os.getenv("MCP_PORT", "9400"))
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1.0)
+        if s.connect_ex(("127.0.0.1", mcp_port)) == 0:
+            print(f"[INFO] MCP server já ativo na porta {mcp_port} — autostart ignorado.")
+            return
+
+    import subprocess
+    project_root = Path(__file__).resolve().parent.parent
+    log_dir = project_root / "metrics"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = open(log_dir / "mcp_server_autostart.log", "a", encoding="utf-8")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(project_root)
+    env["PYTHONUTF8"] = "1"
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, str(project_root / "mcp_server.py")],
+            cwd=str(project_root),
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            env=env,
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        )
+        os.environ["FOCUSPA_MCP_AUTOSPAWNED"] = "1"
+        print(f"[INFO] MCP server arrancado automaticamente (PID {proc.pid}, porta {mcp_port}; "
+              f"log em metrics/mcp_server_autostart.log)")
+    except Exception as e:
+        print(f"[WARNING] Falha no autostart do MCP server: {e}")
+
 
 def start_anomaly_service_daemon():
     """
@@ -113,6 +156,7 @@ def create_app(config_class: type = Config) -> Flask:
     app.register_blueprint(accesslog_bp)
     app.register_blueprint(rag_bp)
     app.register_blueprint(log_bp)
+    app.register_blueprint(settings_bp)
 
     # Cria tabelas se não existirem
     with app.app_context():
@@ -175,5 +219,8 @@ def create_app(config_class: type = Config) -> Flask:
 
     # Iniciar anomaly service daemon en thread separado
   #  start_anomaly_service_daemon()
+
+    # MCP server (ferramentas ES/Chroma) arranca automaticamente com a app
+    start_mcp_server_if_needed()
 
     return app

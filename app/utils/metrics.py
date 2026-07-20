@@ -47,8 +47,11 @@ BASE_FIELDS: tuple[str, ...] = (
     "prompt_chars",
     "completion_chars",
     "duration_seconds",
+    "generation_seconds",
+    "load_seconds",
     "tokens_per_second",
     "tokens_per_minute",
+    "token_source",
     "num_es_logs",
     "num_chroma_chunks",
     "elastic_logs_limit",
@@ -239,6 +242,11 @@ class LLMRunMetrics:
     _response_parts: list[str] = field(init=False, default_factory=list)
     _success: bool = field(init=False, default=True)
     _error_message: Optional[str] = field(init=False, default=None)
+    # Contadores REAIS do runtime (Ollama): quando presentes, substituem as
+    # estimativas tiktoken (que usam o encoding cl100k_base da OpenAI — errado
+    # para Gemma/Llama/Qwen) e permitem um tokens/s de geração puro
+    # (eval_count / eval_duration), sem tempo de load nem de rede.
+    _ollama_stats: Dict[str, Any] = field(init=False, default_factory=dict)
 
     def __enter__(self) -> "LLMRunMetrics":
         self._start_timestamp = datetime.utcnow()
@@ -250,13 +258,29 @@ class LLMRunMetrics:
         duration = max(end_time - self._start_time, 0.0)
         response_text = "".join(self._response_parts)
 
-        prompt_tokens = count_tokens(self.prompt_text, self.model)
-        completion_tokens = count_tokens(response_text, self.model)
+        stats = self._ollama_stats
+        if stats.get("eval_count") or stats.get("prompt_eval_count"):
+            # Fonte de verdade: contadores do Ollama (tokenizador do modelo).
+            token_source = "ollama"
+            prompt_tokens = int(stats.get("prompt_eval_count") or 0)
+            completion_tokens = int(stats.get("eval_count") or 0)
+            generation_seconds = (stats.get("eval_duration") or 0) / 1e9
+            load_seconds = (stats.get("load_duration") or 0) / 1e9
+            # tokens/s de GERAÇÃO pura (sem prompt processing, load ou rede).
+            tokens_per_second = (
+                completion_tokens / generation_seconds if generation_seconds > 0 else 0.0
+            )
+        else:
+            # Fallback: estimativa tiktoken (cl100k_base) + wall-time total.
+            token_source = "tiktoken-estimate"
+            prompt_tokens = count_tokens(self.prompt_text, self.model)
+            completion_tokens = count_tokens(response_text, self.model)
+            generation_seconds = duration
+            load_seconds = 0.0
+            tokens_per_second = (
+                completion_tokens / duration if duration > 0 else 0.0
+            )
         total_tokens = prompt_tokens + completion_tokens
-
-        tokens_per_second = (
-            completion_tokens / duration if duration > 0 else 0.0
-        )
 
         data: Dict[str, Any] = {
             "timestamp": self._start_timestamp.isoformat(),
@@ -269,6 +293,9 @@ class LLMRunMetrics:
             "prompt_chars": len(self.prompt_text),
             "completion_chars": len(response_text),
             "duration_seconds": round(duration, 3),
+            "generation_seconds": round(generation_seconds, 3),
+            "load_seconds": round(load_seconds, 3),
+            "token_source": token_source,
             "tokens_per_second": round(tokens_per_second, 3),
             "tokens_per_minute": round(tokens_per_second * 60, 3),
             "prompt_preview": _preview(self.prompt_text),
@@ -301,6 +328,28 @@ class LLMRunMetrics:
 
     def set_response_text(self, text: str | None) -> None:
         self._response_parts = [str(text or "")]
+
+    def set_ollama_stats(self, response: Any) -> None:
+        """Regista os contadores reais devolvidos pelo Ollama.
+
+        Aceita o dict/objeto de resposta do ollama.chat (ou o chunk final de um
+        stream, que traz done=True e os mesmos campos): prompt_eval_count,
+        eval_count, eval_duration, prompt_eval_duration, load_duration,
+        total_duration (durações em nanossegundos)."""
+        if response is None:
+            return
+        campos = (
+            "prompt_eval_count", "eval_count", "eval_duration",
+            "prompt_eval_duration", "load_duration", "total_duration",
+        )
+        for campo in campos:
+            valor = None
+            if isinstance(response, dict):
+                valor = response.get(campo)
+            else:
+                valor = getattr(response, campo, None)
+            if valor:
+                self._ollama_stats[campo] = valor
 
     def mark_success(self, success: bool, error_message: Optional[str] = None) -> None:
         self._success = success

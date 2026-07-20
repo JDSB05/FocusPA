@@ -538,6 +538,20 @@ def iniciar_servico():
     print("LogLLM Anomaly Service (LMD) - MODO REAL-TIME STREAMING", flush=True)
     print("=" * 70, flush=True)
 
+    # Paragem graciosa a partir da interface web (daemon_manager envia
+    # CTRL_BREAK_EVENT): converte SIGBREAK em KeyboardInterrupt para que o
+    # caminho de shutdown (drenagem da fila + resumo do auditor) seja o mesmo
+    # do Ctrl+C na consola. Sem isto, SIGBREAK mataria o processo sem resumo.
+    try:
+        import signal as _signal
+
+        def _sigbreak_para_interrupt(_sig, _frame):
+            raise KeyboardInterrupt
+
+        _signal.signal(_signal.SIGBREAK, _sigbreak_para_interrupt)
+    except (ImportError, AttributeError, ValueError):
+        pass  # plataforma sem SIGBREAK ou fora do main thread
+
     if not get_recent_lmd_windows:
         print("[FATAL] Função 'get_recent_lmd_windows' não encontrada no elastic.py. Abortando.")
         return
@@ -618,7 +632,20 @@ def iniciar_servico():
 
             print(f"[ESPERA] Próximo Scan em {INTERVALO_MINUTOS} minutos...", flush=True)
             # Para testares rápido, podes reduzir este sleep de 5 minutos para 5 segundos temporariamente
-            time.sleep(INTERVALO_MINUTOS * 60)
+            # Paragem via interface web: quando lançado pelo daemon_manager, a
+            # espera é fatiada e verifica um ficheiro-sentinela (os sinais de
+            # consola não são entregues a processos sem consola no Windows).
+            stop_file = os.environ.get("FOCUSPA_DAEMON_STOPFILE")
+            if stop_file:
+                restante = INTERVALO_MINUTOS * 60
+                while restante > 0:
+                    time.sleep(min(5, restante))
+                    restante -= 5
+                    if os.path.exists(stop_file):
+                        print("[INTERRUPÇÃO] Pedido de paragem recebido da interface web.", flush=True)
+                        raise KeyboardInterrupt
+            else:
+                time.sleep(INTERVALO_MINUTOS * 60)
 
     except KeyboardInterrupt:
         print("\n[INTERRUPÇÃO] Analista desligou o Daemon. A limpar VRAM.", flush=True)

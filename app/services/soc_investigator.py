@@ -400,6 +400,10 @@ Depois da investigação, apresenta as conclusões EXCLUSIVAMENTE num bloco de c
   "root_cause_index": 3,
   "severity": "low | medium | high | critical",
   "mitre_ttps": ["T1003.001"],
+  "mitigation": {{
+    "summary": "Como mitigar esta anomalia, em 1-2 frases (PT-PT). null se não houver ataque.",
+    "steps": ["Passo 1: ação concreta e imediata", "Passo 2: ...", "ou lista vazia se não houver ataque"]
+  }},
   "policy_alignment": {{
     "is_policy_violation": true,
     "violated_policies": ["Nome da policy afetada", "ou lista vazia"],
@@ -411,6 +415,7 @@ REGRAS ESTRITAS:
 - "title", "short_description" e "report" são escritos OBRIGATORIAMENTE em português de Portugal — nunca em inglês.
 - "attack_detected": VEREDICTO BINÁRIO DE DETEÇÃO. true se existir QUALQUER evidência de ataque ou comportamento malicioso, MESMO que de baixa severidade; false apenas se a janela for benigna. É independente da severidade (um ataque menor é attack_detected true com severity 'low'/'medium') e deve ser coerente com "root_cause_index" (true ⇔ índice não-null).
 - "root_cause_index": número inteiro do índice #n do evento que iniciou o ataque (Paciente Zero), ou null se não houver ataque.
+- "mitigation": OBRIGATÓRIO quando "attack_detected" é true — "summary" explica como mitigar e "steps" lista passos CONCRETOS, ordenados e acionáveis por um administrador (ex.: isolar o host da rede, terminar o processo malicioso, revogar/rodar credenciais expostas, bloquear o IP/porta no firewall, repor a configuração alterada, recolher evidência forense), referenciando os eventos #n relevantes. Quando "attack_detected" é false: "summary" null e "steps" [].
 - NUNCA uses aspas duplas dentro de "title", "short_description" ou "report" — usa aspas simples ('').
 - Escapa SEMPRE as barras invertidas nos caminhos (C:\\\\Windows em vez de C:\\Windows).
 - Comportamento malicioso claro (mimikatz, ransomware, shells) → severity "high" ou "critical", mesmo sem violação de policy específica.
@@ -608,10 +613,21 @@ async def executar_investigacao_mcp(
                 # partir do flight recorder, se o think=True está a funcionar
                 # (sessão 2026-07-09: 0 pivots e nenhum vestígio de raciocínio).
                 pensamento = getattr(response.message, "thinking", "") or ""
+                # Métricas reais do Ollama por ronda (tokenizador do modelo,
+                # durações em ns): base para tokens/s de geração pura no
+                # flight recorder — ver scripts/analisar_metricas_llm.py.
+                _eval = getattr(response, "eval_count", None)
+                _evald = getattr(response, "eval_duration", None)
                 _registar_trace(
                     "ronda_meta", ronda=ronda,
                     thinking_chars=len(pensamento),
                     thinking_preview=pensamento[:500],
+                    prompt_eval_count=getattr(response, "prompt_eval_count", None),
+                    eval_count=_eval,
+                    eval_duration_s=round(_evald / 1e9, 3) if _evald else None,
+                    prompt_eval_duration_s=round(getattr(response, "prompt_eval_duration", 0) / 1e9, 3) or None,
+                    load_duration_s=round(getattr(response, "load_duration", 0) / 1e9, 3) or None,
+                    tokens_por_segundo=round(_eval / (_evald / 1e9), 2) if (_eval and _evald) else None,
                 )
                 if ronda == 1 and LLM_THINK and not pensamento:
                     print(
@@ -753,6 +769,15 @@ async def executar_investigacao_mcp(
             response = await _chat(
                 model=model, messages=messages, stream=False, options=opcoes
             )
+            _evalf = getattr(response, "eval_count", None)
+            _evaldf = getattr(response, "eval_duration", None)
+            _registar_trace(
+                "ronda_meta", ronda="forcada",
+                prompt_eval_count=getattr(response, "prompt_eval_count", None),
+                eval_count=_evalf,
+                eval_duration_s=round(_evaldf / 1e9, 3) if _evaldf else None,
+                tokens_por_segundo=round(_evalf / (_evaldf / 1e9), 2) if (_evalf and _evaldf) else None,
+            )
             return getattr(response.message, "content", "") or ""
 
 
@@ -847,13 +872,60 @@ def pos_processar_resposta(raw: str, index_map: dict) -> dict:
         "report": None,
         "severity": None,
         "attack_detected": None,
+        "mitigation": None,
     }
 
     data = extrair_json(raw or "")
     if not data:
         return resultado
 
+    # Normalização tolerante do policy_alignment: com sampling, o modelo
+    # produz gralhas na chave (observado live: 'is_policy_viation') que
+    # fariam a violação passar despercebida ao daemon e à auditoria.
+    pa = data.get("policy_alignment")
+    if isinstance(pa, dict) and "is_policy_violation" not in pa:
+        for chave in list(pa.keys()):
+            if chave.startswith("is_policy") or "violat" in chave or "viation" in chave:
+                pa["is_policy_violation"] = pa.pop(chave)
+                break
+    if isinstance(pa, dict) and isinstance(pa.get("is_policy_violation"), str):
+        pa["is_policy_violation"] = {"true": True, "false": False}.get(
+            pa["is_policy_violation"].strip().lower()
+        )
+
     report = resolver_referencias(str(data.get("report", "")), index_map)
+
+    # Mitigação: resolve referências #n e anexa ao relatório persistido, para
+    # que a investigação na BD/web mostre sempre log→causa→mitigação→passos.
+    mitigation = data.get("mitigation")
+    if isinstance(mitigation, dict):
+        mit_summary = mitigation.get("summary")
+        mit_steps = mitigation.get("steps")
+        if isinstance(mit_summary, str) and mit_summary.strip().lower() not in ("", "null", "none"):
+            mit_summary = resolver_referencias(mit_summary, index_map)
+        else:
+            mit_summary = None
+        if isinstance(mit_steps, list):
+            mit_steps = [
+                resolver_referencias(str(s), index_map)
+                for s in mit_steps if str(s).strip()
+            ]
+        else:
+            mit_steps = []
+        mitigation = {"summary": mit_summary, "steps": mit_steps}
+        data["mitigation"] = mitigation
+        if mit_summary or mit_steps:
+            bloco = "\n\n## Mitigação\n"
+            if mit_summary:
+                bloco += f"{mit_summary}\n"
+            if mit_steps:
+                bloco += "\n" + "\n".join(
+                    f"{i}. {p}" for i, p in enumerate(mit_steps, 1)
+                )
+            report += bloco
+    else:
+        mitigation = None
+
     data["report"] = report
 
     # Resolução da causa raiz: campo novo (índice) com retrocompatibilidade
@@ -894,6 +966,7 @@ def pos_processar_resposta(raw: str, index_map: dict) -> dict:
             "report": report,
             "severity": severidade if severidade in ("low", "medium", "high", "critical") else None,
             "attack_detected": ad,
+            "mitigation": mitigation,
         }
     )
     return resultado

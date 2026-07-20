@@ -313,6 +313,7 @@ def ask_llm(
                 print(f"[ask_llm] Resposta recebida do LLM: {answer}")
                 cleaned = delete_think(answer)
                 if metrics_obj:
+                    metrics_obj.set_ollama_stats(response)
                     metrics_obj.set_response_text(cleaned)
                     if cleaned.strip().startswith("❌"):
                         metrics_obj.mark_success(False, cleaned.strip())
@@ -411,6 +412,10 @@ def ask_llm_stream(
                         collected_chunks.append(content)
                         yield content
                     if chunk.get("done"):
+                        # O chunk final traz os contadores reais do Ollama
+                        # (eval_count, eval_duration, ...) — métricas exatas.
+                        if metrics:
+                            metrics.set_ollama_stats(chunk)
                         break
 
             except Exception as e:

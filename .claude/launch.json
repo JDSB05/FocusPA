@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "flask",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set KMP_DUPLICATE_LIB_OK=TRUE&& set PYTHONUTF8=1&& C:\\Users\\jesus\\.conda\\envs\\focus-gpu\\python.exe -m flask run"
+      ],
+      "port": 5000
+    }
+  ]
+}

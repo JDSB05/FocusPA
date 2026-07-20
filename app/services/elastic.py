@@ -55,17 +55,51 @@ _lmd_search_after = None
 # FUNÇÕES CORE PARA O LMD (WINDOWS SYSMON)
 # ==========================================
 
-def agrupar_logs_em_janelas_por_host(logs: list, max_seq: int = 128) -> list:
+def _overlap_config(max_seq: int) -> int:
+    """Lê LMD_WINDOW_OVERLAP do ambiente: nº de logs partilhados entre janelas
+    consecutivas do mesmo host, ou percentagem da janela (ex.: '50%').
+
+    0 (default) = janelas disjuntas, comportamento clássico. Com overlap O,
+    o passo entre janelas é (max_seq - O): qualquer cadeia de ataque com até
+    O eventos aparece COMPLETA em pelo menos uma janela, em vez de poder
+    ficar fragmentada na fronteira entre duas (metade do sinal em cada, e o
+    LogLLM pode falhar ambas). Custo: ~max_seq/(max_seq-O)× mais janelas por
+    lote — mais deteções (barato) e mais investigações RCA sobre evidência
+    parcialmente repetida (caro); as métricas do auditor contam cada janela,
+    pelo que sessões com overlap diferente não são diretamente comparáveis.
+    """
+    raw = str(os.environ.get("LMD_WINDOW_OVERLAP", "0")).strip()
+    try:
+        if raw.endswith("%"):
+            n = int(max_seq * float(raw[:-1]) / 100.0)
+        else:
+            n = int(float(raw))
+    except ValueError:
+        print(f"[ELASTIC][WARN] LMD_WINDOW_OVERLAP inválido ('{raw}') — a usar 0.", flush=True)
+        return 0
+    return max(0, min(n, max_seq - 1))
+
+
+def agrupar_logs_em_janelas_por_host(logs: list, max_seq: int = 128, overlap: int | None = None) -> list:
     """Agrupa um lote de logs em janelas POR MÁQUINA, ordenadas por SystemTime.
 
     Racional (paridade treino-inferência): o LogLLM é treinado com janelas
-    causais de um único host (ver app/windows_dataset/gerar_janelas_lmd.py).
+    causais de um único host (ver scripts/gerar_janelas_lmd.py).
     Misturar hosts na mesma janela apresenta ao modelo sequências que nunca
     existiram em nenhuma máquina; a correlação inter-host pertence ao 2.º
     estágio (RCA/MCP), não ao classificador.
 
+    overlap: nº de logs partilhados entre janelas consecutivas (deslizantes).
+    None = ler de LMD_WINDOW_OVERLAP (ver _overlap_config). O overlap opera
+    dentro de cada lote/ciclo; entre ciclos o cursor search_after avança sem
+    repetir logs, pelo que não há sobreposição entre ciclos.
+
     Função pura e testável — não toca no Elasticsearch.
     """
+    if overlap is None:
+        overlap = _overlap_config(max_seq)
+    passo = max(1, max_seq - overlap)
+
     por_host: dict = {}
     for log_doc in logs:
         host = str(log_doc.get("Computer") or "unknown")
@@ -77,24 +111,26 @@ def agrupar_logs_em_janelas_por_host(logs: list, max_seq: int = 128) -> list:
         # comparação lexicográfica; @timestamp vem degenerado ('00:00.1').
         docs.sort(key=lambda d: str(d.get("SystemTime") or d.get("@timestamp") or ""))
 
-        atuais = []
-        for doc in docs:
-            atuais.append(doc)
-            if len(atuais) == max_seq:
-                janelas.append({
-                    # Sufixo único: os timestamps do LMD podem colidir.
-                    "window_id": f"win_{host}_{uuid.uuid4().hex[:8]}",
-                    "host": host,
-                    "logs": atuais,
-                })
-                atuais = []
+        fim_ultima = 0  # fim (exclusivo) da última janela completa emitida
+        i = 0
+        while i + max_seq <= len(docs):
+            janelas.append({
+                # Sufixo único: os timestamps do LMD podem colidir.
+                "window_id": f"win_{host}_{uuid.uuid4().hex[:8]}",
+                "host": host,
+                "logs": docs[i:i + max_seq],
+            })
+            fim_ultima = i + max_seq
+            i += passo
 
-        # Cauda parcial do host (mesma regra de tolerância de antes)
-        if atuais and len(atuais) > (max_seq // 3):
+        # Cauda: logs ainda não cobertos por nenhuma janela completa
+        # (mesma regra de tolerância de antes: só se tiver massa suficiente).
+        resto = docs[fim_ultima:]
+        if resto and len(resto) > (max_seq // 3):
             janelas.append({
                 "window_id": f"win_{host}_{uuid.uuid4().hex[:8]}_tail",
                 "host": host,
-                "logs": atuais,
+                "logs": resto,
             })
 
     return janelas
@@ -149,10 +185,12 @@ def get_recent_lmd_windows(index_name: str = "lmd-windows-logs-raw", minutos: in
         log_doc['es_id'] = hit['_id']
         logs.append(log_doc)
 
-    janelas = agrupar_logs_em_janelas_por_host(logs, max_seq=max_seq)
+    overlap = _overlap_config(max_seq)
+    janelas = agrupar_logs_em_janelas_por_host(logs, max_seq=max_seq, overlap=overlap)
     if janelas:
         hosts = sorted({j["host"] for j in janelas})
-        print(f"[ELASTIC] Lote de {len(logs)} logs → {len(janelas)} janelas em {len(hosts)} host(s).")
+        info_overlap = f", overlap {overlap} logs" if overlap else ""
+        print(f"[ELASTIC] Lote de {len(logs)} logs → {len(janelas)} janelas em {len(hosts)} host(s){info_overlap}.")
     return janelas
 
 

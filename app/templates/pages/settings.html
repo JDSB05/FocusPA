@@ -1,0 +1,175 @@
+{% extends 'layout.html' %}
+{% block title %}Configurações{% endblock %}
+
+{% block content %}
+<style>
+  .settings-wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
+  .settings-wrap h1 { margin-bottom: 6px; }
+  .settings-card {
+    background: #fff; border: 1px solid #e3e6ea; border-radius: 10px;
+    padding: 22px 26px; margin-bottom: 26px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  }
+  .settings-card h2 { margin: 0 0 4px 0; font-size: 1.25rem; }
+  .settings-card .sub { color: #6b7280; margin-bottom: 16px; font-size: .95rem; }
+  .daemon-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .daemon-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+  .daemon-dot.on { background: #2ecc71; box-shadow: 0 0 6px #2ecc71; }
+  .daemon-dot.off { background: #e74c3c; }
+  .btn-daemon {
+    padding: 10px 22px; border: none; border-radius: 8px; cursor: pointer;
+    font-size: 1rem; font-weight: 600; color: #fff;
+  }
+  .btn-daemon.start { background: #2ecc71; }
+  .btn-daemon.stop { background: #e74c3c; }
+  .btn-daemon:disabled { opacity: .5; cursor: wait; }
+  #daemon-log {
+    background: #111827; color: #d1d5db; font-family: Consolas, monospace;
+    font-size: .8rem; padding: 12px; border-radius: 8px; max-height: 260px;
+    overflow-y: auto; white-space: pre-wrap; margin-top: 14px; display: none;
+  }
+  .param { padding: 14px 0; border-bottom: 1px solid #eef0f2; }
+  .param:last-of-type { border-bottom: none; }
+  .param-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .param-top label { font-weight: 600; font-size: 1rem; }
+  .param-top code { color: #6b7280; font-size: .8rem; }
+  .param-help { color: #6b7280; font-size: .9rem; margin-top: 4px; max-width: 640px; }
+  .param input[type=text] {
+    width: 220px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px;
+    font-size: .95rem;
+  }
+  .param select { width: 220px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+  .btn-save {
+    margin-top: 18px; padding: 12px 28px; border: none; border-radius: 8px;
+    background: #3498db; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer;
+  }
+  .env-nota { color: #92400e; background: #fef3c7; border-radius: 6px; padding: 10px 14px; margin-top: 14px; font-size: .9rem; }
+</style>
+
+<div class="settings-wrap">
+  <h1><i class="fa-solid fa-gear"></i> Configurações</h1>
+  <p class="sub" style="color:#6b7280; margin-bottom:22px;">Controlo do serviço de deteção e parâmetros do sistema.</p>
+
+  <!-- ============ DAEMON ============ -->
+  <div class="settings-card">
+    <h2>Serviço de deteção de anomalias (daemon)</h2>
+    <p class="sub">O daemon analisa os logs a cada 5 minutos com o LogLLM e envia as anomalias
+      para a IA investigadora. Ao parar, o resumo estatístico da sessão fica gravado no log.</p>
+    <div class="daemon-row">
+      <span><span id="daemon-dot" class="daemon-dot {{ 'on' if daemon.ativo else 'off' }}"></span>
+        <strong id="daemon-estado">{{ 'A correr' if daemon.ativo else 'Parado' }}</strong>
+        <span id="daemon-info" style="color:#6b7280;">
+          {% if daemon.ativo %}(PID {{ daemon.pid }}){% endif %}
+        </span>
+      </span>
+      <button id="btn-daemon" class="btn-daemon {{ 'stop' if daemon.ativo else 'start' }}">
+        {{ 'Desligar' if daemon.ativo else 'Ligar' }}
+      </button>
+      <button id="btn-log" class="btn-daemon" style="background:#6b7280;">Ver log</button>
+    </div>
+    <div id="daemon-log"></div>
+  </div>
+
+  <!-- ============ PARÂMETROS ============ -->
+  <div class="settings-card">
+    <h2>Parâmetros do sistema (.env)</h2>
+    <p class="sub">Cada parâmetro tem uma explicação simples. As alterações são gravadas no
+      ficheiro de configuração e entram em vigor no próximo arranque do daemon.</p>
+
+    <form id="env-form">
+      {% for p in params %}
+      <div class="param">
+        <div class="param-top">
+          <div>
+            <label for="env-{{ p.key }}">{{ p.label }}</label>
+            <code>({{ p.key }})</code>
+            <div class="param-help">{{ p.help }}</div>
+          </div>
+          {% if p.tipo == 'bool' %}
+          <select id="env-{{ p.key }}" name="{{ p.key }}">
+            {% set v = p.valor|lower %}
+            <option value="true" {{ 'selected' if v in ('1','true','yes') }}>Ligado</option>
+            <option value="false" {{ 'selected' if v not in ('1','true','yes') }}>Desligado</option>
+          </select>
+          {% else %}
+          <input type="text" id="env-{{ p.key }}" name="{{ p.key }}" value="{{ p.valor }}">
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn-save"><i class="fa-solid fa-floppy-disk"></i> Guardar parâmetros</button>
+      <div class="env-nota">⚠ As alterações só se aplicam ao <strong>próximo arranque</strong> do daemon
+        (e da app, no caso dos modelos do chat). Se o daemon estiver a correr, desliga-o e volta a ligá-lo.</div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const btnDaemon = document.getElementById('btn-daemon');
+  const btnLog = document.getElementById('btn-log');
+  const logBox = document.getElementById('daemon-log');
+  let daemonAtivo = {{ 'true' if daemon.ativo else 'false' }};
+  let logVisivel = false;
+
+  function renderEstado(estado) {
+    daemonAtivo = !!estado.ativo;
+    document.getElementById('daemon-dot').className = 'daemon-dot ' + (daemonAtivo ? 'on' : 'off');
+    document.getElementById('daemon-estado').textContent = daemonAtivo ? 'A correr' : 'Parado';
+    document.getElementById('daemon-info').textContent = daemonAtivo ? '(PID ' + estado.pid + ')' : '';
+    btnDaemon.textContent = daemonAtivo ? 'Desligar' : 'Ligar';
+    btnDaemon.className = 'btn-daemon ' + (daemonAtivo ? 'stop' : 'start');
+  }
+
+  btnDaemon.addEventListener('click', async () => {
+    btnDaemon.disabled = true;
+    btnDaemon.textContent = daemonAtivo ? 'A desligar…' : 'A ligar…';
+    try {
+      const res = await fetch('/settings/daemon/' + (daemonAtivo ? 'stop' : 'start'), { method: 'POST' });
+      const data = await res.json();
+      showFlashToast(data.ok ? 'sucesso' : 'erro', data.mensagem);
+      renderEstado(data.estado || {});
+    } catch (e) {
+      showFlashToast('erro', 'Falha na comunicação: ' + e);
+    } finally {
+      btnDaemon.disabled = false;
+    }
+  });
+
+  btnLog.addEventListener('click', async () => {
+    logVisivel = !logVisivel;
+    logBox.style.display = logVisivel ? 'block' : 'none';
+    btnLog.textContent = logVisivel ? 'Esconder log' : 'Ver log';
+    if (logVisivel) atualizarLog();
+  });
+
+  async function atualizarLog() {
+    if (!logVisivel) return;
+    try {
+      const res = await fetch('/settings/daemon/status');
+      const data = await res.json();
+      renderEstado(data);
+      logBox.textContent = data.log_tail || '(sem log — o daemon ainda não foi arrancado a partir da web)';
+      logBox.scrollTop = logBox.scrollHeight;
+    } catch (e) { /* silencioso */ }
+  }
+  setInterval(atualizarLog, 5000);
+
+  document.getElementById('env-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const dados = {};
+    new FormData(ev.target).forEach((v, k) => dados[k] = v);
+    try {
+      const res = await fetch('/settings/env', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dados)
+      });
+      const data = await res.json();
+      showFlashToast(data.ok ? 'sucesso' : 'erro', data.mensagem + (data.aviso ? ' — ' + data.aviso : ''));
+    } catch (e) {
+      showFlashToast('erro', 'Falha ao guardar: ' + e);
+    }
+  });
+</script>
+{% endblock %}

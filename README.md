@@ -78,11 +78,15 @@ Focuspa/
 │   ├── services/          anomaly_service (daemon), soc_investigator (RCA),
 │   │                      audit_stats (Auditor), elastic, chroma_client
 │   ├── controllers/       Flask (anomalias, investigações, policies, RAG/chat)
-│   ├── LogLLM/            modelo (BERT+Llama+LoRA), train.py, eval.py
+│   ├── LogLLM/            modelo (BERT+Llama+LoRA), train.py, eval.py,
+│   │                      train_loo.py (experiência leave-one-host-out)
 │   └── windows_dataset/   adaptadores LoRA treinados + test_lmd_split.csv
 ├── scripts/               análise offline (não tocam no serviço):
 │   ├── analisar_rca_debug.py       diagnóstico do flight recorder
 │   ├── analisar_qualidade_rca.py   qualidade dos relatórios (ancoragem, coerência…)
+│   ├── analisar_metricas_llm.py    auditoria das métricas LLM (tokens/s reais)
+│   ├── criar_politicas_seguranca.py  repõe as políticas NL no Chroma/BD + teste
+│   ├── testar_rca_mitigacao.py     teste de regressão do relatório RCA
 │   └── gerar_janelas_lmd.py        gera janelas de treino/teste a partir do LMD
 ├── metrics/rca_debug/     flight recorder: 1 JSONL por dia, 1 registo por investigação
 ├── LMD/                   dataset (CSV fonte + janelas de treino/teste geradas)
@@ -136,6 +140,21 @@ auditoria (`Label`: 0=normal, 1/2=ataque).
   `#n` na evidência, coerência veredicto↔causa-raiz↔severidade, citação da
   pesquisa de correlação, cobertura de sinais duros, TTPs e idioma.
   Ex.: `python scripts/analisar_qualidade_rca.py --desde "2026-07-11 00:40"`.
+- **`scripts/analisar_metricas_llm.py`** — auditoria das métricas de LLM:
+  resumo do `metrics/llm_metrics.csv` por modelo/operação, tokens/s de geração
+  reais por ronda do RCA (contadores nativos do Ollama, registados no flight
+  recorder desde 2026-07-18) e verificação empírica estimativa vs contadores
+  (`--modelo <nome>` para testar outro modelo; `--sem-live` para só análise).
+- **`scripts/testar_rca_mitigacao.py`** — teste de regressão do relatório RCA:
+  janela sintética de ataque (RDP + acesso ao LSASS) → investigação real →
+  checklist automática (refs `#n`, causa raiz, mitigação `summary`+`steps`,
+  quebra de política). Correr sempre que se alterar o prompt/schema do
+  investigador. Requer MCP server e Ollama ativos.
+- **`scripts/criar_politicas_seguranca.py`** — fonte reprodutível das políticas
+  de segurança em linguagem natural (PT-PT): ingere os 6 documentos no Chroma
+  (coleção `policies`) e na BD (idempotente; `--apagar` para recriar) e testa a
+  identificação de quebra de políticas por retrieval semântico. Usar após
+  recriar os contentores Chroma/Postgres.
 
 Nota metodológica: as labels do LMD são imperfeitas nos extremos (janelas
 "ambiente" 100% Label 1 nos hosts attackrange; fases reais de ataque com
