@@ -1,15 +1,247 @@
 {% extends 'layout.html' %}
-{% block title %}Entrar{% endblock %}
+{% block title %}Entrar — FOCUS-PA SOC{% endblock %}
+
+{% block styles %}
+<style>
+  .auth-page-container {
+    min-height: calc(100vh - 80px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    position: relative;
+  }
+
+  .auth-glow-bg {
+    position: absolute;
+    width: 450px;
+    height: 450px;
+    background: radial-gradient(circle, rgba(95, 195, 25, 0.15) 0%, rgba(0, 191, 255, 0.08) 50%, transparent 70%);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .auth-card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 440px;
+    background: rgba(30, 30, 36, 0.85);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 16px;
+    padding: 2.5rem 2.2rem;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  .auth-header {
+    text-align: center;
+    margin-bottom: 2rem;
+  }
+
+  .auth-badge-icon {
+    width: 56px;
+    height: 56px;
+    background: rgba(95, 195, 25, 0.14);
+    border: 1px solid rgba(95, 195, 25, 0.35);
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.6rem;
+    color: var(--color-gpt3, #5fc319);
+    margin-bottom: 1rem;
+    box-shadow: 0 0 20px rgba(95, 195, 25, 0.2);
+  }
+
+  .auth-title {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--color-text, #ffffff);
+    margin: 0 0 0.4rem 0;
+    letter-spacing: -0.5px;
+  }
+
+  .auth-subtitle {
+    font-size: 0.88rem;
+    color: var(--color-groupings, #9da3ae);
+    margin: 0;
+  }
+
+  .form-group {
+    margin-bottom: 1.3rem;
+  }
+
+  .form-label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #d1d5db;
+    margin-bottom: 0.5rem;
+  }
+
+  .input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .input-icon {
+    position: absolute;
+    left: 14px;
+    color: #6b7280;
+    font-size: 0.95rem;
+    transition: color 0.2s ease;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .input-wrapper input.form-input {
+    width: 100% !important;
+    background: #111827 !important;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.12)) !important;
+    border-radius: 9px !important;
+    padding: 12px 44px 12px 44px !important;
+    color: #ffffff !important;
+    font-size: 0.95rem !important;
+    transition: all 0.2s ease !important;
+    box-sizing: border-box !important;
+  }
+
+  .input-wrapper input.form-input:focus {
+    outline: none !important;
+    border-color: var(--color-gpt3, #5fc319) !important;
+    box-shadow: 0 0 0 3px rgba(95, 195, 25, 0.18) !important;
+  }
+
+  .form-input:focus + .input-icon,
+  .input-wrapper:focus-within .input-icon {
+    color: var(--color-gpt3, #5fc319);
+  }
+
+  .toggle-password {
+    position: absolute;
+    right: 14px;
+    background: none;
+    border: none;
+    color: #6b7280;
+    cursor: pointer;
+    padding: 0;
+    font-size: 0.9rem;
+  }
+
+  .toggle-password:hover {
+    color: #ffffff;
+    background: none;
+  }
+
+  .btn-auth-submit {
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #5fc319 0%, #48a012 100%);
+    color: #ffffff;
+    font-size: 0.98rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+    box-shadow: 0 4px 15px rgba(95, 195, 25, 0.3);
+    margin-top: 1.8rem;
+  }
+
+  .btn-auth-submit:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(95, 195, 25, 0.4);
+    background: linear-gradient(135deg, #6bd61c 0%, #4ea914 100%);
+  }
+
+  .auth-footer {
+    text-align: center;
+    margin-top: 1.8rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 0.88rem;
+    color: #9da3ae;
+  }
+
+  .auth-footer a {
+    color: #00bfff;
+    text-decoration: none;
+    font-weight: 600;
+    transition: color 0.2s ease;
+  }
+
+  .auth-footer a:hover {
+    color: #5fc319;
+    text-decoration: underline;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<h1>Login</h1>
-<form method="post">
-  <label>Utilizador:
-    <input type="text" name="username" required>
-  </label>
-  <label>Senha:
-    <input type="password" name="password" required>
-  </label>
-  <button type="submit">Entrar <i class="fas fa-sign-in-alt"></i></button>
-</form>
-<p>Ainda não tem conta? <a href="{{ url_for('auth.register') }}">Registe-se</a></p>
+<div class="auth-page-container page-fade">
+  <div class="auth-glow-bg"></div>
+
+  <div class="auth-card">
+    <div class="auth-header">
+      <div class="auth-badge-icon">
+        <i class="fa-solid fa-shield-halved"></i>
+      </div>
+      <h1 class="auth-title">FOCUS-PA SOC</h1>
+      <p class="auth-subtitle">Autenticação na plataforma de monitorização e resposta</p>
+    </div>
+
+    <form method="post">
+      <div class="form-group">
+        <label class="form-label" for="username">Nome de Utilizador</label>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-user input-icon"></i>
+          <input type="text" id="username" name="username" class="form-input" placeholder="ex.: admin ou analista" required autocomplete="username">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Palavra-passe</label>
+        <div class="input-wrapper">
+          <i class="fa-solid fa-lock input-icon"></i>
+          <input type="password" id="password" name="password" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+          <button type="button" class="toggle-password" onclick="togglePass('password', this)" title="Mostrar/Ocultar palavra-passe">
+            <i class="fa-solid fa-eye"></i>
+          </button>
+        </div>
+      </div>
+
+      <button type="submit" class="btn-auth-submit">
+        <span>Iniciar Sessão</span>
+        <i class="fa-solid fa-arrow-right-to-bracket"></i>
+      </button>
+    </form>
+
+    <div class="auth-footer">
+      Ainda não tem conta? <a href="{{ url_for('auth.register') }}">Registe-se aqui</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  function togglePass(id, btn) {
+    const input = document.getElementById(id);
+    const icon = btn.querySelector('i');
+    if (input.type === 'password') {
+      input.type = 'text';
+      icon.className = 'fa-solid fa-eye-slash';
+    } else {
+      input.type = 'password';
+      icon.className = 'fa-solid fa-eye';
+    }
+  }
+</script>
 {% endblock %}

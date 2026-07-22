@@ -1,75 +1,238 @@
 {% extends 'layout.html' %}
 {% from 'components/pagination.html' import pagination_nav %}
-{% block title %}Logs (Sysmon LMD){% endblock %}
+{% block title %}Logs (Windows Sysmon / LMD) — Focuspa{% endblock %}
+
+{% block styles %}
+<style>
+  .search-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 1.2rem 1.4rem;
+    margin-bottom: 1.2rem;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  }
+
+  .filter-flex-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.9rem;
+    align-items: flex-end;
+  }
+
+  .filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .filter-group.main-search {
+    flex: 2;
+    min-width: 320px;
+  }
+
+  .filter-group.event-id-group {
+    flex: 0 0 110px;
+    max-width: 120px;
+  }
+
+  .filter-group.compact-group {
+    flex: 1;
+    min-width: 170px;
+  }
+
+  .filter-group.date-group {
+    flex: 0 0 210px;
+  }
+
+  .filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .filter-group label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--color-groupings, #9da3ae);
+  }
+
+  .filter-input {
+    background: #111827;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.1));
+    border-radius: 7px;
+    padding: 8px 12px;
+    color: var(--color-text, #e0e0e0);
+    font-size: 0.88rem;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .filter-input:focus {
+    border-color: var(--color-gpt3, #5fc319);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(95, 195, 25, 0.15);
+  }
+
+  .event-badge {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .event-badge.ev1 { background: rgba(0, 191, 255, 0.15); color: #00bfff; border: 1px solid rgba(0, 191, 255, 0.3); }
+  .event-badge.ev3 { background: rgba(179, 136, 255, 0.15); color: #b388ff; border: 1px solid rgba(179, 136, 255, 0.3); }
+  .event-badge.ev8 { background: rgba(242, 38, 38, 0.2); color: #ff6b6b; border: 1px solid rgba(242, 38, 38, 0.4); }
+  .event-badge.ev10 { background: rgba(240, 180, 20, 0.2); color: #ffce54; border: 1px solid rgba(240, 180, 20, 0.4); }
+  .event-badge.ev11 { background: rgba(95, 195, 25, 0.15); color: #8fe04e; border: 1px solid rgba(95, 195, 25, 0.3); }
+  .event-badge.ev-default { background: rgba(255, 255, 255, 0.08); color: #c0c5ce; border: 1px solid rgba(255, 255, 255, 0.12); }
+
+  .mono-code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.82rem;
+    color: #e0e0e0;
+    word-break: break-all;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-  <h2>Logs (Windows Sysmon / LMD)</h2>
+<div class="container page-fade">
 
-  <form method="get" action="{{ url_for('log.list_logs') }}" class="search-form">
-    <!-- Substituição de métricas irrelevantes (Provider/Level) por eixos centrais do Sysmon -->
-    <input type="text" name="user" placeholder="User (ex: SYSTEM)" value="{{ request.args.get('user','') }}">
-    <input type="text" name="computer" placeholder="Computer" value="{{ request.args.get('computer','') }}">
-    <input type="text" name="event_id" placeholder="Event ID" value="{{ request.args.get('event_id','') }}">
-    <input type="text" name="q" placeholder="Cmd, ficheiro ou alvo..." value="{{ request.args.get('q','') }}">
+  <div class="page-header" style="margin-bottom:1rem;">
+    <h1><i class="fa-solid fa-server"></i> Explorador de Logs (Windows Sysmon / LMD)</h1>
+    <p class="page-sub">Consulta de telemetria bruta indexada no Elasticsearch para triagem forense.</p>
+  </div>
 
-    <label>De:</label>
-    <input type="datetime-local" name="from" value="{{ request.args.get('from','') }}">
-    <label>Até:</label>
-    <input type="datetime-local" name="to" value="{{ request.args.get('to','') }}">
+  <!-- FILTROS DE PESQUISA COM LARGURAS PROPORCIONAIS -->
+  <div class="search-card">
+    <form method="get" action="{{ url_for('log.list_logs') }}">
+      <div class="filter-flex-container">
+        
+        <!-- Linha 1: Pesquisa Principal (Larga) + Event ID (Compacto) + Utilizador/Host -->
+        <div class="filter-row">
+          <div class="filter-group main-search">
+            <label><i class="fa-solid fa-magnifying-glass" style="color:#5fc319;"></i> Termo de Pesquisa (Geral)</label>
+            <input type="text" name="q" class="filter-input" placeholder="Comando executado, caminho de ficheiro, IP ou nome de processo..." value="{{ request.args.get('q','') }}">
+          </div>
 
-    <button type="submit"><i class="fa fa-search"></i></button>
-  </form>
+          <div class="filter-group event-id-group">
+            <label><i class="fa-solid fa-hashtag" style="color:#00bfff;"></i> Event ID</label>
+            <input type="text" name="event_id" class="filter-input" placeholder="ex: 1, 3" value="{{ request.args.get('event_id','') }}">
+          </div>
 
+          <div class="filter-group compact-group">
+            <label><i class="fa-regular fa-user"></i> Utilizador</label>
+            <input type="text" name="user" class="filter-input" placeholder="ex: SYSTEM, Administrator" value="{{ request.args.get('user','') }}">
+          </div>
+
+          <div class="filter-group compact-group">
+            <label><i class="fa-solid fa-desktop"></i> Computador</label>
+            <input type="text" name="computer" class="filter-input" placeholder="ex: WIN10EVAL" value="{{ request.args.get('computer','') }}">
+          </div>
+        </div>
+
+        <!-- Linha 2: Datas + Botões de Ação -->
+        <div class="filter-row">
+          <div class="filter-group date-group">
+            <label><i class="fa-regular fa-calendar"></i> De (Data/Hora)</label>
+            <input type="datetime-local" name="from" class="filter-input" value="{{ request.args.get('from','') }}">
+          </div>
+
+          <div class="filter-group date-group">
+            <label><i class="fa-regular fa-calendar-check"></i> Até (Data/Hora)</label>
+            <input type="datetime-local" name="to" class="filter-input" value="{{ request.args.get('to','') }}">
+          </div>
+
+          <div class="filter-actions">
+            <button type="submit" class="table-button primary" style="padding: 9px 22px;">
+              <i class="fa fa-search"></i> Pesquisar
+            </button>
+            <a href="{{ url_for('log.list_logs') }}" class="table-button ghost" title="Limpar Filtros" style="padding: 9px 14px; text-decoration:none;">
+              <i class="fa-solid fa-rotate-left"></i> Limpar
+            </a>
+          </div>
+        </div>
+
+      </div>
+    </form>
+  </div>
+
+  <!-- TABELA DE LOGS -->
   <div class="table-responsive">
     <table id="logsTable" class="table-data">
       <thead>
         <tr>
           <th>Timestamp</th>
-          <th>User</th>
-          <th>Computer</th>
+          <th>Utilizador</th>
+          <th>Host Anfitrião</th>
           <th>Event ID</th>
-          <th>Detalhes Técnicos</th>
+          <th>Detalhes Técnicos / Telemetria</th>
           <th>Ações</th>
         </tr>
       </thead>
       <tbody>
         {% for l in logs %}
+          {% set evid = l.get('EventID', '-') | string | replace('.0', '') %}
           <tr>
-            <!-- Fallback para UtcTime caso a formatação @timestamp falhe -->
-            <td class="mono">{{ l.get('@timestamp', l.get('UtcTime', '-')) }}</td>
-            <td>{{ l.get('User', '-') }}</td>
-            <td>{{ l.get('Computer', '-') }}</td>
+            <td class="mono-code" style="color:#00bfff;">{{ l.get('@timestamp', l.get('UtcTime', '-')) }}</td>
+            <td><strong style="color:var(--color-text);"><i class="fa-regular fa-user"></i> {{ l.get('User', '-') }}</strong></td>
+            <td><small class="muted"><i class="fa-solid fa-desktop"></i> {{ l.get('Computer', '-') }}</small></td>
             
-            <!-- Tratamento de limpeza para o problema de tipagem (10.0 -> 10) -->
-            <td>{{ l.get('EventID', '-') | string | replace('.0', '') }}</td>
-            
-            <!-- Condicional em cascata: como não há 'message', procuramos o valor mais rico -->
-            <td class="descricao mono">
-              {% if l.get('CommandLine') and l.get('CommandLine')|string|lower != 'nan' %}
-                <strong>Cmd:</strong> {{ l.get('CommandLine') }}
-              {% elif l.get('TargetObject') and l.get('TargetObject')|string|lower != 'nan' %}
-                <strong>Target:</strong> {{ l.get('TargetObject') }}
-              {% elif l.get('TargetFilename') and l.get('TargetFilename')|string|lower != 'nan' %}
-                <strong>File:</strong> {{ l.get('TargetFilename') }}
-              {% elif l.get('Image') and l.get('Image')|string|lower != 'nan' %}
-                <strong>Image:</strong> {{ l.get('Image') }}
+            <td>
+              {% if evid == '1' %}
+                <span class="event-badge ev1"><i class="fa-solid fa-terminal"></i> EvID 1 (Process)</span>
+              {% elif evid == '3' %}
+                <span class="event-badge ev3"><i class="fa-solid fa-network-wired"></i> EvID 3 (Network)</span>
+              {% elif evid == '8' %}
+                <span class="event-badge ev8"><i class="fa-solid fa-bug"></i> EvID 8 (RemoteThread)</span>
+              {% elif evid == '10' %}
+                <span class="event-badge ev10"><i class="fa-solid fa-key"></i> EvID 10 (ProcAccess)</span>
+              {% elif evid == '11' %}
+                <span class="event-badge ev11"><i class="fa-solid fa-file-code"></i> EvID 11 (FileCreate)</span>
               {% else %}
-                -
+                <span class="event-badge ev-default">EvID {{ evid }}</span>
               {% endif %}
             </td>
+
+            <td class="mono-code">
+              {% if l.get('CommandLine') and l.get('CommandLine')|string|lower != 'nan' %}
+                <strong style="color:#8fe04e;">Cmd:</strong> {{ l.get('CommandLine') }}
+              {% elif l.get('TargetObject') and l.get('TargetObject')|string|lower != 'nan' %}
+                <strong style="color:#ffce54;">Target:</strong> {{ l.get('TargetObject') }}
+              {% elif l.get('TargetFilename') and l.get('TargetFilename')|string|lower != 'nan' %}
+                <strong style="color:#b388ff;">File:</strong> {{ l.get('TargetFilename') }}
+              {% elif l.get('Image') and l.get('Image')|string|lower != 'nan' %}
+                <strong style="color:#00bfff;">Image:</strong> {{ l.get('Image') }}
+              {% else %}
+                <span class="muted">-</span>
+              {% endif %}
+            </td>
+
             <td>
               <button
                 class="table-button"
                 data-index="{{ l._index }}"
                 data-id="{{ l._id }}"
                 onclick="confirmCreateAnomaly(this)">
-                Criar anomalia
+                <i class="fa-solid fa-triangle-exclamation"></i> Criar Anomalia
               </button>
             </td>
           </tr>
         {% else %}
           <tr>
-            <td colspan="6">Nenhum log encontrado no Elasticsearch.</td>
+            <td colspan="6" class="empty-state"><i class="fa-regular fa-face-smile"></i> Nenhum log encontrado no Elasticsearch com os filtros aplicados.</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -78,18 +241,22 @@
 
   {{ pagination_nav(pagination, 'log.list_logs', start_page, end_page, args=args) }}
 
+</div>
+{% endblock %}
+
+{% block scripts %}
 <script>
   function confirmCreateAnomaly(btn) {
     const indexName = btn.dataset.index;
     const docId = btn.dataset.id;
     if (!indexName || !docId) {
-      alert("Index ou ID do documento não especificado na tabela.");
+      if (window.showFlashToast) showFlashToast('erro', 'Index ou ID do documento não especificado.');
       return;
     }
     showModal({
       title: 'Criar Anomalia Manual',
-      body: `Pretende submeter este log do Sysmon para auditoria? Selecione a severidade inicial:
-      <select id="severitySelect" required style="margin-top:10px; width:100%; padding:5px;">
+      body: `Pretende submeter este log do Sysmon para auditoria pelo 2.º estágio (RCA)? Selecione a severidade inicial:
+      <select id="severitySelect" required style="margin-top:10px; width:100%; padding:10px; background:#111827; color:#e0e0e0; border:1px solid rgba(255,255,255,0.15); border-radius:8px;">
         <option value="low">Baixa</option>
         <option value="medium">Média</option>
         <option value="high">Alta</option>
@@ -97,7 +264,7 @@
       </select>`,
       actions: [
         {
-          label: 'Criar',
+          label: 'Criar Anomalia',
           onClick: () => {
             const severity = document.getElementById("severitySelect").value;
             fetch('/logs-view/create_anomaly', {
@@ -106,11 +273,12 @@
               body: JSON.stringify({ index: indexName, id: docId, severity: severity })
             }).then(response => {
               if (response.ok) {
-                alert("Anomalia criada com sucesso. A investigação foi escalada.");
+                if (window.showFlashToast) showFlashToast('sucesso', 'Anomalia criada com sucesso. A investigação foi escalada.');
               } else {
-                alert("Falha crítica ao criar anomalia. Verifique a consola do servidor.");
-                console.error(response);
+                if (window.showFlashToast) showFlashToast('erro', 'Falha ao criar anomalia.');
               }
+            }).catch(e => {
+              if (window.showFlashToast) showFlashToast('erro', 'Erro de comunicação: ' + e);
             });
           }
         },
@@ -119,15 +287,4 @@
     });
   }
 </script>
-<style>
-  .mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-    font-size: 14px;
-    white-space: pre-wrap;
-  }
-  .search-form input, .search-form select {
-    margin-right: 5px;
-    padding: 5px;
-  }
-</style>
 {% endblock %}

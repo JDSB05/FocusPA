@@ -1,69 +1,83 @@
 {% extends 'layout.html' %}
-{% block title %}Conformidade{% endblock %}
+{% block title %}Conformidade Normativa — Focuspa{% endblock %}
 
 {% block styles %}
 <style>
   .progress-container {
-    background: #f0f0f0;
-    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
     overflow: hidden;
-    height: 20px;
+    height: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-sizing: border-box;
   }
   .progress-bar {
     height: 100%;
     text-align: center;
     color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
     line-height: 20px;
+    transition: width 0.4s ease;
   }
 </style>
 {% endblock %}
 
 {% block content %}
-<h2>Conformidade</h2>
-<p>Monitorização de conformidade por política (percentagem de anomalias resolvidas).</p>
+<div class="container page-fade">
+  <div class="page-header" style="margin-bottom:1.2rem;">
+    <h1><i class="fa-solid fa-check-circle"></i> Conformidade Normativa</h1>
+    <p class="page-sub">Monitorização de conformidade por política (percentagem de anomalias tratadas e resolvidas).</p>
+  </div>
 
-<div class="table-card" style="border: 1px solid rgb(255, 255, 255);">
-  <h3>Taxa global: </h3>
-  <div class="progress-container">
-    <div class="progress-bar" style="width: {{ global_rate }}%; background-color: #1f9d55;">
-      {{ global_rate }}%
+  <div class="chart-box" style="margin-bottom:1.5rem; padding:1.4rem;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.6rem;">
+      <h3 style="margin:0; font-size:1.1rem; color:var(--color-text);"><i class="fa-solid fa-shield-halved"></i> Taxa Global de Conformidade</h3>
+      <strong style="font-size:1.4rem; color:#8fe04e;">{{ global_rate }}%</strong>
     </div>
-  </div>
-  <p style="margin-top:6px;">Percentagem baseada em anomalias associadas a políticas; se não existirem associações, usa todas as anomalias.</p>
+    <div class="progress-container" style="height:26px;">
+      <div class="progress-bar" style="width: {{ global_rate }}%; background: linear-gradient(90deg, #5fc319, #8fe04e); line-height:24px;">
+        {{ global_rate }}%
+      </div>
+    </div>
+    <p class="muted" style="margin-top:0.6rem; font-size:0.82rem;">
+      Percentagem baseada no rácio de anomalias resolvidas sobre anomalias associadas às políticas normativas ativas.
+    </p>
   </div>
 
-<div class="table-responsive" style="margin-top:16px;">
-  <table class="table-data">
-    <thead>
-      <tr>
-        <th>Política</th>
-        <th>Criada em</th>
-        <th>Anomalias</th>
-        <th>Resolvidas</th>
-        <th>Conformidade (%)</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in per_policy %}
-      <tr>
-        <td>{{ row.policy.name }}</td>
-        <td>{{ row.policy.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-        <td>{{ row.total }}</td>
-        <td>{{ row.resolved }}</td>
-        <td>
-          <div class="progress-container">
-            <div class="progress-bar" style="width: {{ row.rate }}%; background-color: #007bff;">
-              {{ row.rate }}%
+  <div class="table-responsive">
+    <table class="table-data">
+      <thead>
+        <tr>
+          <th>Política Normativa</th>
+          <th>Criada em</th>
+          <th>Anomalias Lincadas</th>
+          <th>Resolvidas</th>
+          <th>Índice de Conformidade</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in per_policy %}
+        <tr>
+          <td><strong style="color:var(--color-text);">{{ row.policy.name }}</strong></td>
+          <td><span class="muted">{{ row.policy.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</span></td>
+          <td><span class="badge pending">{{ row.total }}</span></td>
+          <td><span class="badge resolved">{{ row.resolved }}</span></td>
+          <td style="min-width:180px;">
+            <div class="progress-container">
+              <div class="progress-bar" style="width: {{ row.rate }}%; background: linear-gradient(90deg, #0099ff, #00bfff);">
+                {{ row.rate }}%
+              </div>
             </div>
-          </div>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="5">Sem políticas registadas.</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="empty-state"><i class="fa-regular fa-face-smile"></i> Sem políticas registadas.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+</div>
 {% endblock %}

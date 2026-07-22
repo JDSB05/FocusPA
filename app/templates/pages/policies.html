@@ -16,38 +16,50 @@
   }
 
 </style>
-<h1>Políticas</h1>
-<button onClick="location.href='{{ url_for('policy.new') }}'" class="new-policy-button">Nova Política <i class="fas fa-plus"></i></button>
+<div class="container page-fade">
+<div class="page-header" style="margin-bottom:1rem;">
+  <h1><i class="fa-solid fa-file-contract"></i> Políticas de Segurança</h1>
+  <p class="page-sub">Gestão de normas internas de segurança e extração de assinaturas.</p>
+</div>
 
-<div class="table-responsive" id="anomaliesTable">
+<div style="margin-bottom: 1.2rem;">
+  <button onClick="location.href='{{ url_for('policy.new') }}'" class="table-button primary">
+    <i class="fas fa-plus"></i> Nova Política
+  </button>
+</div>
+
+<div class="table-responsive">
   <table class="table-data">
     <thead>
       <tr>
         <th>Nome da Política</th>
+        <th>Data de Criação</th>
+        <th>Ações</th>
       </tr>
     </thead>
     <tbody>
       {% for policy in policies %}
       <tr>
-        <td>
-          <strong>{{ policy.name }}</strong>
-          <p>Data criada: {{ policy.created_at.strftime('%Y‑%m‑%d %H:%M:%S') }}</p>
-          <form method="get" action="{{ url_for('policy.edit', policy_id=policy.id) }}" style="display: inline;">
-            <button type="submit" class="table-button">Editar</button>
-          </form>
-          <form method="post" action="{{ url_for('policy.delete', policy_id=policy.id) }}" style="display: inline;">
-            <button type="submit" class="table-button">Apagar</button>
-          </form>
+        <td><strong style="color:var(--color-text);">{{ policy.name }}</strong></td>
+        <td><span class="muted">{{ policy.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</span></td>
+        <td class="acoes">
+          <a href="{{ url_for('policy.edit', policy_id=policy.id) }}" class="table-button secondary" style="text-decoration:none;">
+            <i class="fas fa-pen"></i> Editar
+          </a>
+          <button type="button" class="table-button danger" onclick="confirmDeletePolicy({{ policy.id }}, '{{ policy.name|escape }}')">
+            <i class="fas fa-trash"></i> Apagar
+          </button>
         </td>
       </tr>
       {% else %}
       <tr>
-        <td>Nenhuma política definida.</td>
+        <td colspan="3" class="empty-state"><i class="fa-regular fa-face-smile"></i> Nenhuma política definida.</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  </div>
+</div>
+</div>
 
 <script>
   const items = {{ items | tojson }};
@@ -149,6 +161,26 @@
     currentIndex = 0;
     accepted = [];
     showCurrentItem();
+  }
+
+  function confirmDeletePolicy(policyId, policyName) {
+    showModal({
+      title: '<i class="fa-solid fa-triangle-exclamation" style="color:#ef4444;"></i> Confirmar Eliminação de Política',
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende eliminar a política de segurança <strong>${policyName}</strong>?</p>`,
+      actions: [
+        {
+          label: 'Eliminar Política',
+          onClick: () => {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = `/policies/${policyId}/delete`;
+            document.body.appendChild(form);
+            form.submit();
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
   }
 </script>
 {% endblock %}

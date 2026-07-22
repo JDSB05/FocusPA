@@ -25,6 +25,7 @@ from .routes import (
     rag_bp,
     log_bp,
     settings_bp,
+    users_bp,
 )
 from .model import Anomaly, User, create_test_anomalies, create_investigation
 from dotenv import load_dotenv
@@ -157,6 +158,7 @@ def create_app(config_class: type = Config) -> Flask:
     app.register_blueprint(rag_bp)
     app.register_blueprint(log_bp)
     app.register_blueprint(settings_bp)
+    app.register_blueprint(users_bp)
 
     # Cria tabelas se não existirem
     with app.app_context():
@@ -164,6 +166,28 @@ def create_app(config_class: type = Config) -> Flask:
             print("[INFO] Tentando conectar à BD e criar tabelas...")
             db.create_all()
             print("[INFO] Tabelas criadas com sucesso")
+
+            # Migração ligeira e idempotente: db.create_all() não altera tabelas
+            # já existentes, por isso garantimos aqui as colunas novas de falso
+            # positivo (Postgres suporta ADD COLUMN IF NOT EXISTS).
+            try:
+                from sqlalchemy import text
+                for ddl in (
+                    "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS false_positive BOOLEAN DEFAULT FALSE",
+                    "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS false_positive_at TIMESTAMP NULL",
+                    "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS fp_source VARCHAR(20) NULL",
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN DEFAULT FALSE",
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'analyst'",
+                ):
+                    try:
+                        db.session.execute(text(ddl))
+                    except Exception:
+                        pass
+                db.session.commit()
+                print("[INFO] Esquema de BD atualizado com sucesso")
+            except Exception as e:
+                db.session.rollback()
+                print(f"[WARNING] Não foi possível garantir alteração de colunas: {e}")
             
             #create_test_anomalies()
             try:
@@ -172,17 +196,20 @@ def create_app(config_class: type = Config) -> Flask:
             except Exception as e:
                 print(f"[WARNING] Erro carregando modelos: {e}")
             
-            # Garante que existe um utilizador admin
+            # Garante que existe um utilizador admin aprovado
             try:
-                user = User.query.get(1)
+                user = User.query.filter_by(username="admin").first() or User.query.get(1)
                 if not user:
-                    user = User(username="admin", email="admin@example.com")
+                    user = User(username="admin", email="admin@example.com", is_approved=True, role="admin")
                     user.set_password("admin123")
                     db.session.add(user)
                     db.session.commit()
                     print(f"[INFO] Utilizador admin criado com id={user.id}")
                 else:
-                    print(f"[INFO] Utilizador admin já existe com id={user.id}")
+                    user.is_approved = True
+                    user.role = "admin"
+                    db.session.commit()
+                    print(f"[INFO] Utilizador admin garantido e aprovado com id={user.id}")
             except Exception as e:
                 print(f"[WARNING] Erro ao processar user admin: {e}")
         except Exception as e:

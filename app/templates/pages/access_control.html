@@ -1,102 +1,456 @@
 {% extends 'layout.html' %}
-{% block title %}Controlo de Acesso{% endblock %}
+{% block title %}Controlo de Acesso e Auditoria — Focuspa{% endblock %}
 
+{% block styles %}
+<style>
+  .dash-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
 
+  /* ---- KPI Cards Grid (4 Cartões em 1 Linha) ---- */
+  .kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 1rem !important;
+    width: 100% !important;
+  }
+
+  @media (max-width: 900px) {
+    .kpi-grid {
+      grid-template-columns: repeat(2, 1fr) !important;
+    }
+  }
+
+  .kpi-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 10px;
+    padding: 0.9rem 1.1rem;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 0.9rem !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+
+  .kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+
+  .kpi-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    flex-shrink: 0;
+  }
+
+  .kpi-icon.audit {
+    background: rgba(0, 191, 255, 0.15);
+    color: #00bfff;
+    border: 1px solid rgba(0, 191, 255, 0.3);
+  }
+
+  .kpi-icon.success {
+    background: rgba(95, 195, 25, 0.15);
+    color: #8fe04e;
+    border: 1px solid rgba(95, 195, 25, 0.3);
+  }
+
+  .kpi-icon.failed {
+    background: rgba(242, 38, 38, 0.15);
+    color: #ff6b6b;
+    border: 1px solid rgba(242, 38, 38, 0.3);
+  }
+
+  .kpi-icon.ips {
+    background: rgba(179, 136, 255, 0.15);
+    color: #b388ff;
+    border: 1px solid rgba(179, 136, 255, 0.3);
+  }
+
+  .kpi-info {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .kpi-value {
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--color-text, #e0e0e0);
+  }
+
+  .kpi-label {
+    font-size: 0.78rem;
+    color: var(--color-groupings, #9da3ae);
+    margin-top: 0.2rem;
+    font-weight: 500;
+  }
+
+  .kpi-sub {
+    font-size: 0.7rem;
+    color: var(--color-assistant-text, #78808a);
+    margin-top: 0.1rem;
+  }
+
+  /* ---- 2x2 Grid de 4 Gráficos Pequenos ---- */
+  .charts-2x2-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 1.1rem !important;
+    width: 100% !important;
+  }
+
+  @media (max-width: 900px) {
+    .charts-2x2-grid {
+      grid-template-columns: 1fr !important;
+    }
+  }
+
+  .chart-box {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 10px;
+    padding: 0.9rem 1.1rem;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box !important;
+    width: 100% !important;
+  }
+
+  .chart-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--color-text, #e0e0e0);
+    margin-bottom: 0.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .chart-title i {
+    color: var(--color-gpt3, #5fc319);
+    margin-right: 0.4rem;
+  }
+
+  .chart-canvas-wrap {
+    position: relative;
+    width: 100% !important;
+    height: 210px !important;
+    max-height: 210px !important;
+  }
+
+  .chart-canvas-wrap canvas {
+    max-height: 210px !important;
+    height: 210px !important;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-<h2>Controlo de Acesso</h2>
-<form method="get" action="{{ url_for('main.access_control') }}" class="search-form">
-  <input type="text" id="search" name="q" placeholder="Pesquisar..." value="{{ request.args.get('q','') }}">
-  <button type="submit"><i class="fa fa-search"></i></button>
-</form>
-<div class="table-responsive">
-  <table id="logTable" class="table-data">
-    <thead>
-      <tr>
-        <th>Utilizador</th>
-        <th>Ação</th>
-        <th>Recurso</th>
-        <th>IP</th>
-        <th>Quando</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for log in logs %}
-      <tr>
-        <td>{{ log.user.username if log.user else '—' }}</td>
-        <td>{{ log.action }}</td>
-        <td>{{ log.resource or '-' }}</td>
-        <td>{{ log.ip_address or '-' }}</td>
-        <td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="5">Nenhum registo de acesso encontrado.</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-<div class="chart-grid">
-  <div class="chart-container">
-    <h3>Frequência de Ações</h3>
-    <canvas id="actionChart"></canvas>
+<div class="container page-fade dash-wrapper">
+
+  <div class="page-header" style="margin-bottom:0.2rem;">
+    <h1><i class="fa-solid fa-user-lock"></i> Controlo de Acesso e Auditoria</h1>
+    <p class="page-sub">Monitorização de autenticações, auditoria de ações e rastreabilidade dos analistas.</p>
   </div>
-  <div class="chart-container">
-    <h3>Histograma de acessos (últimos 7 dias)</h3>
-    <canvas id="dailyChart"></canvas>
+
+  <!-- LEVEL 1: KPI CARDS (4 Cartões Numa Linha) -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-icon audit"><i class="fa-solid fa-list-check"></i></div>
+      <div class="kpi-info">
+        <span class="kpi-value">{{ kpi_total }}</span>
+        <span class="kpi-label">Registos de Auditoria</span>
+        <span class="kpi-sub">Total de eventos registados</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon success"><i class="fa-solid fa-key"></i></div>
+      <div class="kpi-info">
+        <span class="kpi-value">{{ kpi_logins }}</span>
+        <span class="kpi-label">Autenticações com Sucesso</span>
+        <span class="kpi-sub">Sessões iniciadas</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon failed"><i class="fa-solid fa-user-shield"></i></div>
+      <div class="kpi-info">
+        <span class="kpi-value">{{ kpi_failed }}</span>
+        <span class="kpi-label">Tentativas Falhadas</span>
+        <span class="kpi-sub">Alertas de acessos negados</span>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon ips"><i class="fa-solid fa-network-wired"></i></div>
+      <div class="kpi-info">
+        <span class="kpi-value">{{ kpi_unique_ips }}</span>
+        <span class="kpi-label">Endereços IP Únicos</span>
+        <span class="kpi-sub">Origens de ligação</span>
+      </div>
+    </div>
   </div>
+
+  <!-- LEVEL 2: 2x2 GRID DE 4 GRÁFICOS PEQUENOS -->
+  <div class="charts-2x2-grid">
+
+    <!-- Gráfico 1: Evolução Temporal de Acessos (14 Dias) -->
+    <div class="chart-box">
+      <div class="chart-title">
+        <span><i class="fa-solid fa-chart-line"></i> Evolução Diária de Acessos (14 Dias)</span>
+        <small class="muted" style="font-size:0.72rem;">Logins vs Falhas vs Ações</small>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="dailyTimelineChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Gráfico 2: Distribuição dos Tipos de Operação -->
+    <div class="chart-box">
+      <div class="chart-title">
+        <span><i class="fa-solid fa-pie-chart"></i> Distribuição de Operações</span>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="actionDistributionChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Gráfico 3: Perfil de Atividade por Hora (24h) -->
+    <div class="chart-box">
+      <div class="chart-title">
+        <span><i class="fa-regular fa-clock"></i> Perfil de Atividade por Hora (24h)</span>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="hourlyProfileChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Gráfico 4: Utilizadores Mais Ativos -->
+    <div class="chart-box">
+      <div class="chart-title">
+        <span><i class="fa-solid fa-users"></i> Atividade por Utilizador</span>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="topUsersChart"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- LEVEL 3: TABELA DE REGISTOS DE AUDITORIA -->
+  <div class="table-card" style="margin-top:0.3rem;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.8rem;">
+      <h3 style="margin:0;"><i class="fa-solid fa-file-lines"></i> Registos Recentes de Auditoria</h3>
+      <div class="search-form" style="margin:0; padding:0;">
+        <input type="text" id="search" placeholder="Pesquisar utilizador, ação ou IP..." style="padding:6px 12px; font-size:0.85rem;">
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table id="logTable" class="table-data">
+        <thead>
+          <tr>
+            <th>Utilizador</th>
+            <th>Ação</th>
+            <th>Recurso</th>
+            <th>Endereço IP</th>
+            <th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in logs %}
+          <tr>
+            <td>
+              <span style="font-weight:600; color:var(--color-text);">
+                <i class="fa-regular fa-user"></i> {{ log.user.username if log.user else 'Anónimo / Sistema' }}
+              </span>
+            </td>
+            <td>
+              {% if log.action == 'login' %}
+                <span class="badge resolved"><i class="fa-solid fa-right-to-bracket"></i> Autenticação</span>
+              {% elif log.action == 'failed_login' %}
+                <span class="badge critical"><i class="fa-solid fa-triangle-exclamation"></i> Falha de Login</span>
+              {% elif log.action == 'mark_false_positive' %}
+                <span class="badge fp"><i class="fa-solid fa-filter"></i> Falso Positivo</span>
+              {% elif log.action == 'start_investigation' %}
+                <span class="badge medium"><i class="fa-solid fa-magnifying-glass"></i> Investigação</span>
+              {% else %}
+                <span class="badge pending">{{ log.action }}</span>
+              {% endif %}
+            </td>
+            <td><code>{{ log.resource or '-' }}</code></td>
+            <td><small class="muted">{{ log.ip_address or '-' }}</small></td>
+            <td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="empty-state">Nenhum registo de acesso encontrado.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-  // Filtro de pesquisa simples
+  // Configuração global do Chart.js para Tema Escuro
+  Chart.defaults.color = '#9da3ae';
+  Chart.defaults.borderColor = 'rgba(255, 255, 255, 0.07)';
+  Chart.defaults.font.family = 'Inter, system-ui, -apple-system, sans-serif';
+
+  // Filtro de pesquisa rápida em tempo real na tabela
   document.getElementById('search').addEventListener('keyup', function () {
-    var filter = this.value.toLowerCase();
+    const filter = this.value.toLowerCase();
     document.querySelectorAll('#logTable tbody tr').forEach(function (row) {
-      var text = row.textContent.toLowerCase();
-      row.style.display = text.indexOf(filter) > -1 ? '' : 'none';
+      const text = row.textContent.toLowerCase();
+      row.style.display = text.includes(filter) ? '' : 'none';
     });
   });
 
-  // Dados para gráficos, fornecidos pelo controlador
-  const actionCounts = {{ action_counts| tojson }};
-  const dailyLabels = {{ daily_labels| tojson }};
-  const dailyValues = {{ daily_counts| tojson }};
+  const dailyLabels = {{ daily_labels|tojson }};
+  const dailyLogins = {{ daily_logins|tojson }};
+  const dailyFailed = {{ daily_failed|tojson }};
+  const dailyAudit  = {{ daily_audit|tojson }};
+  const actionCounts = {{ action_counts|tojson }};
+  const hourlyCounts = {{ hourly_counts|tojson }};
+  const topUsers     = {{ top_users|tojson }};
 
-  // Gráfico de barras: ações
-  const ctx1 = document.getElementById('actionChart').getContext('2d');
-  new Chart(ctx1, {
-    type: 'bar',
+  // 1. Evolução Diária de Acessos (Multi-Linha)
+  new Chart(document.getElementById('dailyTimelineChart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: dailyLabels,
+      datasets: [
+        {
+          label: 'Logins com Sucesso',
+          data: dailyLogins,
+          borderColor: '#8fe04e',
+          backgroundColor: 'rgba(95, 195, 25, 0.1)',
+          tension: 0.35,
+          fill: true,
+          pointRadius: 2
+        },
+        {
+          label: 'Falhas de Login',
+          data: dailyFailed,
+          borderColor: '#ff6b6b',
+          backgroundColor: 'transparent',
+          borderDash: [4, 4],
+          tension: 0.35,
+          pointRadius: 2
+        },
+        {
+          label: 'Ações de Auditoria',
+          data: dailyAudit,
+          borderColor: '#00bfff',
+          backgroundColor: 'transparent',
+          tension: 0.35,
+          pointRadius: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } }
+      },
+      scales: {
+        y: { ticks: { precision: 0 } }
+      }
+    }
+  });
+
+  // 2. Distribuição de Operações (Doughnut Chart)
+  new Chart(document.getElementById('actionDistributionChart').getContext('2d'), {
+    type: 'doughnut',
     data: {
       labels: Object.keys(actionCounts),
       datasets: [{
-        label: 'Frequência',
         data: Object.values(actionCounts),
-        backgroundColor: '#6A5ACD'
+        backgroundColor: [
+          'rgba(95, 195, 25, 0.75)',
+          'rgba(242, 38, 38, 0.75)',
+          'rgba(0, 191, 255, 0.75)',
+          'rgba(179, 136, 255, 0.75)',
+          'rgba(240, 180, 20, 0.75)',
+          'rgba(120, 130, 150, 0.75)',
+          'rgba(242, 120, 26, 0.75)'
+        ],
+        borderWidth: 0
       }]
     },
-    options: { responsive: true, maintainAspectRatio: false }
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } }
+      }
+    }
   });
 
-  // Histograma: acessos por dia
-  const ctx2 = document.getElementById('dailyChart').getContext('2d');
-  new Chart(ctx2, {
+  // 3. Perfil de Atividade por Hora (24h)
+  const hoursLabels = Array.from({length: 24}, (_, i) => `${i}h`);
+  new Chart(document.getElementById('hourlyProfileChart').getContext('2d'), {
     type: 'bar',
     data: {
-      labels: dailyLabels,
+      labels: hoursLabels,
       datasets: [{
-        label: 'Número de acessos',
-        data: dailyValues,
-        backgroundColor: '#20B2AA'
+        label: 'Eventos Registados',
+        data: hourlyCounts,
+        backgroundColor: 'rgba(0, 191, 255, 0.65)',
+        borderRadius: 4
       }]
     },
-    options: { responsive: true, maintainAspectRatio: false }
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { ticks: { precision: 0 } },
+        x: { grid: { display: false }, ticks: { font: { size: 9 } } }
+      }
+    }
+  });
+
+  // 4. Atividade por Utilizador (Barras Horizontais)
+  new Chart(document.getElementById('topUsersChart').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(topUsers),
+      datasets: [{
+        label: 'Ações Totais',
+        data: Object.values(topUsers),
+        backgroundColor: 'rgba(179, 136, 255, 0.75)',
+        borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { precision: 0 } },
+        y: { grid: { display: false } }
+      }
+    }
   });
 </script>
-<style>
-/* estilos específicos desta página (se necessário) */
-</style>
 {% endblock %}

@@ -3,8 +3,11 @@
 {% block title %}Forense{% endblock %}
 
 {% block content %}
-<div class="container">
-    <h1>Investigações</h1>
+<div class="container page-fade">
+    <div class="page-header">
+      <h1><i class="fa-solid fa-magnifying-glass"></i> Investigações</h1>
+      <p class="page-sub">Relatórios forenses do 2.º estágio (RCA), um por anomalia investigada.</p>
+    </div>
 
     <form method="get" action="{{ url_for('investigation.list') }}" class="search-form">
         <select name="state">
@@ -33,20 +36,19 @@
             </thead>
             <tbody>
                 {% for i in investigations %}
-                <tr>
+                <tr class="row-anim" style="animation-delay: {{ loop.index0 * 0.03 }}s;">
                     <td>{{ i.title }}</td>
-                    <td>{{ i.responsible.username if i.responsible else 'Não definido' }}</td>
-                    <td>{{ i.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-                    <td>{{ i.updated_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td>{{ i.responsible.username if i.responsible else 'Sistema' }}</td>
+                    <td>{{ i.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ i.updated_at.strftime('%Y-%m-%d %H:%M') }}</td>
                     <td>
-                        {% if i.state == 'open' %}<span class="badge bg-warning" style="background-color: rgba(128, 128, 128, 0.486); border-radius: 5px; padding: 5px">Aberto <i style="color: rgb(255, 0, 0);" class="fas fa-exclamation"></i></span>{% endif %}
-                        {% if i.state == 'closed' %}<span class="badge bg-success" style="background-color: rgba(128, 128, 128, 0.486); border-radius: 5px; padding: 5px">Concluído <i style="color: green;" class="fas fa-check"></i></span>{% endif %}
+                        {% if i.state == 'open' %}<span class="badge pending"><i class="fas fa-hourglass-half"></i> Aberta</span>{% endif %}
+                        {% if i.state == 'closed' %}<span class="badge resolved"><i class="fas fa-check"></i> Concluída</span>{% endif %}
                     </td>
                     <td>
                         {{ i.anomalies|length }}
-                        {% if i.anomalies|length > 0 %}
-                        (Críticas: {{ i.anomalies|selectattr("severity", "equalto", "high")|list|length }})
-                        {% endif %}
+                        {% set n_alta = i.anomalies|selectattr("severity", "in", ["high", "critical"])|list|length %}
+                        {% if n_alta > 0 %}<span class="badge high" style="margin-left:6px;">{{ n_alta }} alta(s)</span>{% endif %}
                     </td>
                     <td>
                         {% if i.state != 'closed' %}
@@ -72,7 +74,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="6">Nenhuma investigação registada.</td>
+                    <td colspan="7" class="empty-state"><i class="fa-regular fa-face-smile"></i> Nenhuma investigação registada.</td>
                 </tr>
                 {% endfor %}
             </tbody>

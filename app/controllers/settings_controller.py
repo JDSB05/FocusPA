@@ -7,12 +7,23 @@ from app.services.daemon_manager import ENV_PARAMS, GESTOR, gravar_env, ler_env
 
 def settings_page():
     valores = ler_env()
-    params = []
+    categories_dict = {}
     for p in ENV_PARAMS:
-        params.append({**p, "valor": valores.get(p["key"], p["default"])})
+        cat_name = p.get("category", "Geral")
+        cat_icon = p.get("category_icon", "fa-sliders")
+        if cat_name not in categories_dict:
+            categories_dict[cat_name] = {
+                "name": cat_name,
+                "icon": cat_icon,
+                "params": []
+            }
+        param_item = {**p, "valor": valores.get(p["key"], p["default"])}
+        categories_dict[cat_name]["params"].append(param_item)
+
+    categories = list(categories_dict.values())
     return render_template(
         "pages/settings.html",
-        params=params,
+        categories=categories,
         daemon=GESTOR.estado(),
     )
 

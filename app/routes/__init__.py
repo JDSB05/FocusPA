@@ -8,6 +8,7 @@ from .accesslog import accesslog_bp
 from .rag import rag_bp
 from .log import log_bp
 from .settings import settings_bp
+from .users import users_bp
 
 __all__ = [
     'auth_bp',
@@ -20,4 +21,5 @@ __all__ = [
     'rag_bp',
     'log_bp',
     'settings_bp',
+    'users_bp',
 ]

@@ -11,3 +11,5 @@ anomaly_bp.route('/', methods=['POST'], endpoint='create')(login_required(anomal
 anomaly_bp.route('/<int:anomaly_id>', methods=['PUT', 'PATCH'], endpoint='update')(login_required(anomaly_controller.update_anomaly))
 anomaly_bp.route('/<int:anomaly_id>/delete', methods=['POST'], endpoint='delete')(login_required(anomaly_controller.delete_anomaly))
 anomaly_bp.route('/<int:anomaly_id>/resolve', methods=['POST'], endpoint='resolve')(login_required(anomaly_controller.resolve_anomaly))
+anomaly_bp.route('/<int:anomaly_id>/false_positive', methods=['POST'], endpoint='false_positive')(login_required(anomaly_controller.mark_false_positive))
+anomaly_bp.route('/<int:anomaly_id>/raw_log', methods=['GET'], endpoint='raw_log')(login_required(anomaly_controller.get_raw_es_log))

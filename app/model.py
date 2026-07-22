@@ -11,6 +11,8 @@ class User(db.Model):
     pwd_hash = db.Column(db.String(256), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.now)
     is_active = db.Column(db.Boolean, default=True)
+    is_approved = db.Column(db.Boolean, default=False)
+    role = db.Column(db.String(20), default='analyst')
     get_id = db.Column(db.String(80), unique=True, nullable=True)  # Optional field for user ID retrieval
     is_authenticated = db.Column(db.Boolean, default=True)  # Flask-Login compatibility
 
@@ -52,12 +54,18 @@ class Anomaly(db.Model):
     timestamp   = db.Column(db.DateTime, default=datetime.now, index=True)
     source      = db.Column(db.String(120), nullable=False)   # ex. "elasticsearch", "chroma"
     description = db.Column(db.Text, nullable=False)
-    severity    = db.Column(db.String(20), default="low")     # low, medium, high
+    severity    = db.Column(db.String(20), default="low")     # low, medium, high, critical
     resolved    = db.Column(db.Boolean, default=False)
     resolved_at = db.Column(db.DateTime, nullable=True)
     event_code  = db.Column(db.String(20), nullable=True, index=True)
     user        = db.Column(db.String(255), nullable=True, index=True)
     reasoning   = db.Column(db.Text, nullable=True)
+    # Falso positivo: o 1.º estágio (LogLLM) sinalizou a janela como anómala, mas o
+    # 2.º estágio (RCA) ou o analista concluíram que é tráfego benigno. Marcado
+    # automaticamente pelo daemon quando attack_detected=false, ou manualmente na web.
+    false_positive     = db.Column(db.Boolean, default=False, index=True)
+    false_positive_at  = db.Column(db.DateTime, nullable=True)
+    fp_source          = db.Column(db.String(20), nullable=True)  # 'rca' (automático) ou 'analyst' (manual)
 
     investigations = db.relationship(
         "Investigation",
@@ -69,8 +77,33 @@ class Anomaly(db.Model):
         self.resolved = True
         self.resolved_at = datetime.now()
 
+    def mark_false_positive(self, source: str = "analyst"):
+        """Marca a anomalia como falso positivo. Um falso positivo é, por
+        natureza, uma situação tratada — fica também resolvida."""
+        self.false_positive = True
+        self.false_positive_at = datetime.now()
+        self.fp_source = source
+        if not self.resolved:
+            self.resolved = True
+            self.resolved_at = self.false_positive_at
+
+    def unmark_false_positive(self):
+        """Reverte a marcação de falso positivo (o analista discorda do 2.º estágio)."""
+        self.false_positive = False
+        self.false_positive_at = None
+        self.fp_source = None
+
+    @property
+    def status_label(self):
+        """Estado legível para a interface."""
+        if self.false_positive:
+            return "falso_positivo"
+        if self.resolved:
+            return "resolvido"
+        return "pendente"
+
     def __repr__(self):
-        return f"<Anomaly {self.id} sev={self.severity}>"
+        return f"<Anomaly {self.id} sev={self.severity} fp={self.false_positive}>"
 
 class AnomalyPolicyLink(db.Model):
     __tablename__ = "anomaly_policy_links"

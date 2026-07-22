@@ -404,6 +404,12 @@ def acionar_investigacao_avancada(window_id: str, sequencia_logs_raw: list, loop
         descricao_curta = "Ocorreu uma falha na geração do resumo pela IA. Por favor, reveja o log manualmente."
         corpo = f"**Aviso:** O LLM não gerou um JSON válido. \n\nResposta bruta do LLM:\n```\n{relatorio_raw}\n```"
 
+    # Falso positivo do 1.º estágio: o LogLLM sinalizou a janela como anómala,
+    # mas o RCA concluiu explicitamente que é benigna (attack_detected=false).
+    # Marca-se a anomalia para o analista poder filtrá-la e para se auditar a
+    # taxa de filtragem do pipeline (ver "Filtragem de FPs" no resumo do auditor).
+    e_falso_positivo = (attack_detected is False)
+
     # PERSISTÊNCIA NA BASE DE DADOS
     with app.app.app_context():
         try:
@@ -413,9 +419,14 @@ def acionar_investigacao_avancada(window_id: str, sequencia_logs_raw: list, loop
                     log_id=str(es_log_id_final),
                     source="LogLLM_Daemon",
                     description=descricao_curta,
-                    severity=severidade_final
+                    severity=severidade_final,
+                    false_positive=e_falso_positivo
                 )
-                print(f"[BD][INFO] Anomalia criada ({severidade_final.upper()}) - ID: {anomaly_db.id} | Resumo: {descricao_curta}", flush=True)
+                _tag_fp = " [FALSO POSITIVO]" if e_falso_positivo else ""
+                print(f"[BD][INFO] Anomalia criada ({severidade_final.upper()}){_tag_fp} - ID: {anomaly_db.id} | Resumo: {descricao_curta}", flush=True)
+            elif e_falso_positivo and not anomaly_db.false_positive:
+                # Já existia (reprocessamento): atualiza a marcação de FP.
+                anomaly_db.mark_false_positive(source="rca")
 
             policy_context = build_policy_context_for_investigation()
             inv_id = auto_create_investigation(

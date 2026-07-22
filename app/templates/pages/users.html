@@ -1,0 +1,428 @@
+{% extends 'layout.html' %}
+{% block title %}Gestão de Utilizadores & Aprovações SOC — Focuspa{% endblock %}
+
+{% block styles %}
+<style>
+  .users-wrapper {
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+  }
+
+  .users-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.5rem;
+  }
+
+  .users-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.8rem;
+  }
+
+  .kpi-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 1.2rem 1.4rem;
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  }
+
+  .kpi-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3rem;
+  }
+
+  .kpi-value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .kpi-label {
+    font-size: 0.8rem;
+    color: var(--color-groupings, #9da3ae);
+    font-weight: 500;
+  }
+
+  .user-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .user-badge.approved {
+    background: rgba(95, 195, 25, 0.15);
+    color: #8fe04e;
+    border: 1px solid rgba(95, 195, 25, 0.35);
+  }
+
+  .user-badge.pending {
+    background: rgba(255, 206, 84, 0.15);
+    color: #ffce54;
+    border: 1px solid rgba(255, 206, 84, 0.35);
+  }
+
+  .user-badge.admin {
+    background: rgba(0, 191, 255, 0.15);
+    color: #00bfff;
+    border: 1px solid rgba(0, 191, 255, 0.35);
+  }
+
+  .user-badge.analyst {
+    background: rgba(179, 136, 255, 0.15);
+    color: #b388ff;
+    border: 1px solid rgba(179, 136, 255, 0.35);
+  }
+
+  .table-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 1.4rem;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  }
+
+  .user-avatar-small {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #5fc319 0%, #00bfff 100%);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container page-fade users-wrapper">
+  
+  <div class="users-header">
+    <div>
+      <h1 style="font-size:1.6rem; margin:0 0 4px 0;"><i class="fa-solid fa-users-gear" style="color:var(--color-gpt3, #5fc319);"></i> Gestão de Utilizadores & Aprovações SOC</h1>
+      <p class="page-sub" style="margin:0;">Controlo central de acessos, funções de operador e aprovação de contas de analistas.</p>
+    </div>
+    <button type="button" class="table-button primary" onclick="openCreateUserModal()" style="padding:10px 18px;">
+      <i class="fa-solid fa-user-plus"></i> Criar Novo Operador
+    </button>
+  </div>
+
+  <!-- KPI CARDS -->
+  <div class="users-kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-icon" style="background:rgba(255,255,255,0.05); color:#ffffff;">
+        <i class="fa-solid fa-users"></i>
+      </div>
+      <div>
+        <div class="kpi-value">{{ total_users }}</div>
+        <div class="kpi-label">Total de Utilizadores</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon" style="background:rgba(255, 206, 84, 0.15); color:#ffce54;">
+        <i class="fa-solid fa-clock"></i>
+      </div>
+      <div>
+        <div class="kpi-value">{{ pending_count }}</div>
+        <div class="kpi-label">Pendentes de Aprovação</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon" style="background:rgba(0, 191, 255, 0.15); color:#00bfff;">
+        <i class="fa-solid fa-user-shield"></i>
+      </div>
+      <div>
+        <div class="kpi-value">{{ admin_count }}</div>
+        <div class="kpi-label">Administradores SOC</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon" style="background:rgba(95, 195, 25, 0.15); color:#5fc319;">
+        <i class="fa-solid fa-user-check"></i>
+      </div>
+      <div>
+        <div class="kpi-value">{{ analyst_count }}</div>
+        <div class="kpi-label">Analistas Ativos</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABELA DE UTILIZADORES -->
+  <div class="table-card">
+    <table class="anomalies-table">
+      <thead>
+        <tr>
+          <th>Utilizador</th>
+          <th>Correio Eletrónico</th>
+          <th>Função</th>
+          <th>Data de Registo</th>
+          <th>Estado da Conta</th>
+          <th style="text-align:right;">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div class="user-avatar-small">{{ u.username[0]|upper }}</div>
+              <div>
+                <strong style="color:#ffffff;">{{ u.username }}</strong>
+                {% if u.id == current_user.id %}
+                <span class="user-badge approved" style="font-size:0.68rem; margin-left:4px;">(Tu)</span>
+                {% endif %}
+              </div>
+            </div>
+          </td>
+          <td style="color:#9da3ae;">{{ u.email }}</td>
+          <td>
+            {% if u.role == 'admin' %}
+            <span class="user-badge admin"><i class="fa-solid fa-shield-halved"></i> Administrador</span>
+            {% else %}
+            <span class="user-badge analyst"><i class="fa-solid fa-user-ninja"></i> Analista SOC</span>
+            {% endif %}
+          </td>
+          <td style="color:#9da3ae; font-size:0.85rem;">{{ u.created_at.strftime('%Y-%m-%d %H:%M') if u.created_at else '—' }}</td>
+          <td>
+            {% if u.is_approved %}
+            <span class="user-badge approved"><i class="fa-solid fa-circle-check"></i> Aprovado</span>
+            {% else %}
+            <span class="user-badge pending"><i class="fa-solid fa-clock"></i> Pendente</span>
+            {% endif %}
+          </td>
+          <td style="text-align:right;">
+            <div style="display:inline-flex; gap:6px;">
+              {% if not u.is_approved %}
+              <button type="button" class="table-button primary" onclick="approveUser({{ u.id }}, '{{ u.username }}')" title="Aprovar Acesso">
+                <i class="fa-solid fa-check"></i> Aprovar
+              </button>
+              {% else %}
+              {% if u.id != current_user.id %}
+              <button type="button" class="table-button warn" onclick="rejectUser({{ u.id }}, '{{ u.username }}')" title="Suspender Acesso">
+                <i class="fa-solid fa-ban"></i> Suspender
+              </button>
+              {% endif %}
+              {% endif %}
+
+              {% if u.id != current_user.id %}
+              <button type="button" class="table-button secondary" onclick="openRoleModal({{ u.id }}, '{{ u.username }}', '{{ u.role }}')" title="Alterar Função">
+                <i class="fa-solid fa-user-pen"></i> Função
+              </button>
+              <button type="button" class="table-button danger" onclick="deleteUser({{ u.id }}, '{{ u.username }}')" title="Eliminar Utilizador">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="empty-state">Nenhum utilizador registado.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+  function approveUser(userId, username) {
+    showModal({
+      title: '<i class="fa-solid fa-user-check" style="color:#5fc319;"></i> Confirmar Aprovação de Acesso',
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende aprovar a conta do utilizador <strong>${username}</strong>? O utilizador terá permissão para aceder à plataforma SOC.</p>`,
+      actions: [
+        { label: 'Aprovar Acesso', onClick: () => executeApproveUser(userId) },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  async function executeApproveUser(userId) {
+    try {
+      const res = await fetch(`/users/${userId}/approve`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        if (window.showFlashToast) showFlashToast('sucesso', data.message);
+        setTimeout(() => location.reload(), 600);
+      } else {
+        if (window.showFlashToast) showFlashToast('erro', data.error || 'Erro ao aprovar.');
+      }
+    } catch (e) {
+      if (window.showFlashToast) showFlashToast('erro', 'Falha na comunicação: ' + e);
+    }
+  }
+
+  function rejectUser(userId, username) {
+    showModal({
+      title: '<i class="fa-solid fa-ban" style="color:#ffce54;"></i> Confirmar Suspensão de Conta',
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende suspender o acesso de <strong>${username}</strong>? A conta ficará bloqueada.</p>`,
+      actions: [
+        { label: 'Suspender Acesso', onClick: () => executeRejectUser(userId) },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  async function executeRejectUser(userId) {
+    try {
+      const res = await fetch(`/users/${userId}/reject`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        if (window.showFlashToast) showFlashToast('aviso', data.message);
+        setTimeout(() => location.reload(), 600);
+      } else {
+        if (window.showFlashToast) showFlashToast('erro', data.error || 'Erro ao suspender.');
+      }
+    } catch (e) {
+      if (window.showFlashToast) showFlashToast('erro', 'Falha na comunicação: ' + e);
+    }
+  }
+
+  function openRoleModal(userId, username, currentRole) {
+    showModal({
+      title: `Alterar Função de ${username}`,
+      body: `
+        <p class="muted">Selecione a nova função para este utilizador:</p>
+        <select id="newRoleSelect" class="form-input" style="width:100%; margin-top:8px;">
+          <option value="analyst" ${currentRole === 'analyst' ? 'selected' : ''}>Analista SOC (Acesso Normal)</option>
+          <option value="admin" ${currentRole === 'admin' ? 'selected' : ''}>Administrador SOC (Acesso Total)</option>
+        </select>
+      `,
+      actions: [
+        {
+          label: 'Guardar Função',
+          onClick: async () => {
+            const role = document.getElementById('newRoleSelect').value;
+            try {
+              const res = await fetch(`/users/${userId}/role`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ role })
+              });
+              const data = await res.json();
+              if (res.ok) {
+                if (window.showFlashToast) showFlashToast('sucesso', data.message);
+                setTimeout(() => location.reload(), 600);
+              } else {
+                if (window.showFlashToast) showFlashToast('erro', data.error || 'Erro ao alterar função.');
+              }
+            } catch (e) {
+              if (window.showFlashToast) showFlashToast('erro', 'Falha ao atualizar: ' + e);
+            }
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  async function deleteUser(userId, username) {
+    showModal({
+      title: `Eliminar Utilizador ${username}`,
+      body: `<p style="color:#ff6b6b;"><i class="fa-solid fa-triangle-exclamation"></i> Tem a certeza que pretende eliminar permanentemente o utilizador <strong>${username}</strong>?</p>`,
+      actions: [
+        {
+          label: 'Eliminar Utilizador',
+          onClick: async () => {
+            try {
+              const res = await fetch(`/users/${userId}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (res.ok) {
+                if (window.showFlashToast) showFlashToast('sucesso', data.message);
+                setTimeout(() => location.reload(), 600);
+              } else {
+                if (window.showFlashToast) showFlashToast('erro', data.error || 'Erro ao eliminar.');
+              }
+            } catch (e) {
+              if (window.showFlashToast) showFlashToast('erro', 'Falha ao eliminar: ' + e);
+            }
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  function openCreateUserModal() {
+    showModal({
+      title: 'Criar Novo Operador / Analista',
+      body: `
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label style="display:block; font-size:0.85rem; color:#d1d5db; margin-bottom:4px;">Nome de Utilizador</label>
+            <input type="text" id="createUsername" class="form-input" placeholder="ex.: analista_soc" style="width:100%;">
+          </div>
+          <div>
+            <label style="display:block; font-size:0.85rem; color:#d1d5db; margin-bottom:4px;">Endereço de Correio Eletrónico</label>
+            <input type="email" id="createEmail" class="form-input" placeholder="ex.: analista@empresa.pt" style="width:100%;">
+          </div>
+          <div>
+            <label style="display:block; font-size:0.85rem; color:#d1d5db; margin-bottom:4px;">Palavra-passe</label>
+            <input type="password" id="createPassword" class="form-input" placeholder="••••••••" style="width:100%;">
+          </div>
+          <div>
+            <label style="display:block; font-size:0.85rem; color:#d1d5db; margin-bottom:4px;">Função Inicial</label>
+            <select id="createRole" class="form-input" style="width:100%;">
+              <option value="analyst" selected>Analista SOC (Aprovado)</option>
+              <option value="admin">Administrador SOC (Aprovado)</option>
+            </select>
+          </div>
+        </div>
+      `,
+      actions: [
+        {
+          label: 'Criar e Aprovar',
+          onClick: async () => {
+            const username = document.getElementById('createUsername').value.trim();
+            const email = document.getElementById('createEmail').value.trim();
+            const password = document.getElementById('createPassword').value.trim();
+            const role = document.getElementById('createRole').value;
+
+            try {
+              const res = await fetch('/users/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, email, password, role })
+              });
+              const data = await res.json();
+              if (res.ok) {
+                if (window.showFlashToast) showFlashToast('sucesso', data.message);
+                setTimeout(() => location.reload(), 600);
+              } else {
+                if (window.showFlashToast) showFlashToast('erro', data.error || 'Erro ao criar utilizador.');
+              }
+            } catch (e) {
+              if (window.showFlashToast) showFlashToast('erro', 'Falha ao criar: ' + e);
+            }
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+</script>
+{% endblock %}

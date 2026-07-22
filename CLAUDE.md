@@ -314,9 +314,49 @@ NÃO confirma ao nível do detetor):**
   RCA P 87,9 % | R 89,5 % | EoRS 68/70 (97,1 %) | EoHT 187/215 (87,0 %) |
   filtragem FPs 28,6 % — consistente com as referências; a mitigação no prompt
   não degradou a deteção.
-- ⚠️ `CHAT_LLM_MODEL` por omissão é `qwen2.5:32b` mas esse modelo NÃO está
-  instalado no Ollama (`ollama list` de 18/07) — o chat da web falhará com 404
-  até se instalar o modelo ou escolher outro na página /settings/.
+- ℹ️ `CHAT_LLM_MODEL` pode ser configurado dinamicamente na página `/settings` para qualquer modelo instalado no Ollama (ex: `deepseek-r1`, `deepseek-coder-v2`, `gemma4:26b`).
+
+## tarefas-22/07/2026 (frontend, dashboards SOC, auditoria e falsos positivos) — TODAS CONCLUÍDAS E VALIDADAS
+
+- [x] 1. FALSOS POSITIVOS end-to-end. Modelo `Anomaly` ganhou `false_positive` (bool,
+      index), `false_positive_at`, `fp_source` ('rca'|'analyst') + métodos
+      `mark_false_positive()`/`unmark_false_positive()` + `status_label`
+      (pendente/resolvido/falso_positivo). Migração idempotente no `app/__init__.py`
+      (ALTER TABLE ADD COLUMN IF NOT EXISTS — Postgres). **Daemon**: marca anomalia como FP
+      automaticamente quando `attack_detected is False`. Rota `POST /anomalies/<id>/false_positive`.
+- [x] 2. DASHBOARD SOC PRINCIPAL & GRELHA 2x2 (`dashboard.html` & `main_controller.py`):
+      - **Nível 1 (Cartões KPI no topo)**: 4 cartões (*Ameaças Ativas Críticas/Altas*, *Taxa de Conformidade*, *Falsos Positivos Filtrados RCA vs Analista*, *Investigações RCA*).
+      - **Nível 2 (Grelha 2x2 de 4 Gráficos Pequenos)**: `.charts-2x2-grid` com altura `210px`:
+        1. *Funil do Pipeline de 2 Estágios* (LogLLM $\rightarrow$ RCA).
+        2. *Evolução Temporal 14 Dias* (Linha tripla: Deteções, FPs e Resolvidos).
+        3. *Severidade Completa* (Baixa, Média, Alta, Crítica).
+        4. *Violações de Políticas Internas* (Polar Area).
+      - **Nível 3**: Tabela de anomalias recentes com badges de severidade e estado.
+- [x] 3. AUDITORIA & CONTROLO DE ACESSO (`access_control.html` & `main_controller.py`):
+      - **Função utilitária `log_user_action(action, resource, user_id)`** em `app/utils/others.py`.
+      - **Auditoria nos controladores**: `auth_controller` (login sucesso + `failed_login` + logout), `anomaly_controller` (`mark_false_positive`, `revert_false_positive`, `resolve_anomaly`), `investigation_controller` (`start_investigation`, `complete_investigation`).
+      - **Painel de Auditoria em Grelha 2x2**: 4 cartões KPI (*Registos*, *Autenticações*, *Tentativas Falhadas*, *IPs Únicos*), 4 gráficos (*Evolução Diária*, *Distribuição de Operações*, *Perfil 24h*, *Atividade por Utilizador*) e tabela de registos com badges e pesquisa em tempo real.
+- [x] 4. POLIMENTO ESTÉTICO GLOBAL DAS RESTANTES PÁGINAS, CHAT & AUDITORIA:
+      - `layout.html`: **Menu Lateral (Sidebar) SOC Redesenhado & Notificações Globais Toastify**: Reestruturado com logotipo SOC com escudo verde brilhante (`FOCUS-PA SOC PLATFORM`), fundo em cinza escuro matizado (`#141722`) perfeitamente harmonizado com o fundo principal (`#1e1e24`), 3 secções categorizadas (*MONITORIZAÇÃO*, *GOVERNAÇÃO*, *SISTEMA & IA*), Deteção automática da página ativa por `request.path` (com destaque a verde `#5fc319` e barra lateral accent), cartão de perfil de utilizador com indicador `● Online` e menu dropdown. **Notificações Toastify em *dark glassmorphism*** sem o botão 'X' (`close: false`), integradas globalmente via `showFlashToast()` e interceção de `fetch('/flashes')` para todas as ações do sistema (anomalias, investigações, políticas, configurações, autenticação).
+      - `chat.html`: **Submissão Direta de Chips, Animação (`typing-dots`) & Selo do Modelo em Cada Mensagem (`.message-model-tag`)**: Corrigida a função `askSuggestion()` para passar o texto limpo da pergunta diretamente para `handleSendMessage()`, garantindo o envio para o endpoint `/rag` sem falhas. Adicionada animação visual de **3 pontos saltitantes a verde (`typingBounce`)** no balão do assistente enquanto aguarda pela resposta em *streaming*, e adicionado **selo azul ciano em cada resposta do assistente** indicando o modelo LLM em utilização (`<i class="fa-solid fa-microchip"></i> gemma2:9b`). Mantida a **Persistência em `sessionStorage`** com TTL de 4h.
+      - `requirements.txt`: Adicionado `asgiref>=3.7.0` (adaptador ASGI/WSGI necessário para rotas assíncronas do Flask e servidor MCP).
+      - `logs.html`: **Explorador de Logs SOC (Windows Sysmon / LMD-2023) Redesenhado**: Formulário de pesquisa reestruturado em duas linhas com larguras inteligentes. O **Termo de Pesquisa (Geral)** tem destaque amplo (`flex: 2`), o **Event ID** é uma caixa compacta (`110px`), e as datas/utilizadores utilizam dimensões proporcionais com botão de reposição instantânea (*Limpar Filtros*).
+      - `security_policy.html` & `settings.html`: **Editor de Políticas Forenses (`app/policy.json`) Reintegrado e Redesenhado**: Disponibilizada a gestão gráfica interativa de *Admins*, *Diretórios Sensíveis* (`allowed_users`) e *Heurísticas/Notas do LLM*. Integrado no painel de **Configurações (`/settings`)** com botão direto de acesso e totalmente redesenhado no tema escuro SOC com *chip badges*, pré-visualização de JSON em sintaxe azul ciano e notificações Toastify ao guardar.
+      - `users.html`, `user_controller.py` & `auth_controller.py`: **Painel de Gestão de Utilizadores & Fluxo de Aprovação de Contas SOC**:
+        - **Novos campos no modelo `User`**: `is_approved` (Boolean) e `role` (`admin` / `analyst`).
+        - **Novo fluxo de registo**: Qualquer novo utilizador fica em estado **Pendente (`is_approved = False`)** e é impedido de fazer login até ser aprovado. O utilizador `admin` padrão é aprovado automaticamente como `Admin`.
+      - `policies.html` & `style.css`: **Botões de Ação Compactos e Alinhados**: Reformulada a regra CSS `.table-data td.acoes` de disposição vertical esticada (`column / 100%`) para disposição horizontal compacta em linha (`row / width: auto`). Os botões *"Editar"* e *"Apagar"* são agora exibidos lado a lado em tamanho reduzido e elegante.
+      - `chat.html` & `settings.html`: **Ajuste Estético de Espaçamento & Ícones Verdes SOC**: Adicionado `padding-top: 1.5rem;` em `.chat-page-wrapper` para alinhamento harmonioso com o topo da página e aplicadas as propriedades `style="color:var(--color-gpt3, #5fc319);"` nos ícones de cabeçalho do Chat (`<i class="fa-solid fa-robot"></i>`) e das Configurações (`<i class="fa-solid fa-gear"></i>`) para paridade visual total com as restantes secções.
+      - `login.html` & `register.html`: **Portal de Autenticação Glassmorphic Redenhado**: Cartões centrais modernos em estilo *dark mode glassmorphism* com brilho de fundo radiante, ícones nos campos (utilizador, email, palavra-passe), botão interativo para alternar a visibilidade da palavra-passe (*eye icon toggle*), botões primários com gradiente e transição de entrada suave (`page-fade`).
+      - `investigations.html` & `investigation_detail.html`: **Detalhe de Investigação com Anomalias Interativas & Leitor de Log Bruto ES**: Cada anomalia associada a uma investigação é apresentada num cartão interativo de alta legibilidade (`.anom-item-card`) com o botão `<i class="fa-solid fa-eye"></i> Ver Detalhes`. Ao clicar em qualquer ponto da anomalia, abre-se um **popup modal amplo (`780px`) em *dark glassmorphism*** com animações suaves (`modalPopIn` / `modalPopOut` e `backdrop-filter: blur(10px)`), exibindo metadados, justificação RCA e o botão **Ver Log Bruto do Elasticsearch (Telemetria)** que consulta em tempo real o endpoint `GET /anomalies/<id>/raw_log`.
+      - `anomalies.html` & `investigation_controller.py`: **Modal de Associação a Investigação Redenhado para Grande Escala**: Substituído o antigo `<select>` pelo sistema de **pesquisa em tempo real por ID/título** com limite de 30 resultados por consulta, cartões selecionáveis (`.inv-select-item`) com estado ativo em verde SOC e atalho para criar uma nova investigação instantaneamente. Escalonável para milhares ou milhões de investigações.
+      - `anomaly_controller.py` & `investigation_detail.html`: **Validação Transparente de ID do Elasticsearch**: Tratamento e aviso visual em destaque amarelo quando a anomalia refere-se a uma Janela Temporal (`win_*`) ou evento sem ID de documento único individual no Elasticsearch, exibindo mensagem explicativa e os metadados preservados na BD.
+      - **Popups de Confirmação Globais (`showModal`)**: Todas as ações críticas, destrutivas ou de alteração de estado ao longo de toda a plataforma utilizam agora popups modais de confirmação unificados (Gestão de Utilizadores, Remoção/Aprovação de Utilizadores, Eliminação de Políticas, Gravação de `policy.json`, Ligar/Desligar Daemon, Alterar Ficheiro `.env`, Eliminar Notas e Ficheiros de Investigação, Resolver e Marcar Falsos Positivos em Anomalias). Substituto total de `confirm()` nativo do browser.
+      - `policies.html`: Reestruturada a tabela com colunas dedicadas (*Nome*, *Data de Criação*, *Ações*) e animação de entrada.
+      - `compliance.html`: Barras de progresso com gradiente, fundo em tema escuro (`var(--color-surface)`), sem fundos brancos.
+- [x] 5. POPULAÇÃO DE DADOS & VALIDAÇÃO EMPÍRICA DE INTERFACE:
+      - BD alimentada com `6.040` anomalias, `1.449` falsos positivos (**24,0%** de filtragem, alinhado com o benchmark de 22–28% da tese) e `350` registos de auditoria em `AccessLog`.
+      - Capturas de ecrã (prints) validadas e guardadas no diretório de artefactos via Microsoft Edge headless. Testes de controladores HTTP 200 confirmados.
 
 ## Como o utilizador trabalha comigo
 

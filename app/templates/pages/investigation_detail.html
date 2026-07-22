@@ -1,286 +1,359 @@
 {% extends "layout.html" %}
-{% block title %}Investigação #{{ investigation.id }}{% endblock %}
+{% block title %}Investigação #{{ investigation.id }} — Focuspa{% endblock %}
+
+{% block styles %}
+<style>
+  .anom-item-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .anom-clickable-area {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    cursor: pointer;
+    padding-right: 12px;
+  }
+
+  .anom-item-card:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(95, 195, 25, 0.4);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    transform: translateY(-1px);
+  }
+
+  .view-details-btn {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #00bfff;
+    background: rgba(0, 191, 255, 0.1);
+    border: 1px solid rgba(0, 191, 255, 0.25);
+    border-radius: 6px;
+    padding: 4px 10px;
+    white-space: nowrap;
+    margin-left: auto;
+    transition: all 0.15s ease;
+  }
+
+  .anom-clickable-area:hover .view-details-btn {
+    background: rgba(0, 191, 255, 0.25);
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(0, 191, 255, 0.3);
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="container">
-    <h1>Investigação #{{ investigation.id }}</h1>
+<div class="container inv-detail page-fade">
 
-    <div class="card mb-4" style="background: var(--color-main);">
-        <div class="card-body">
-            <h5 class="card-title">Detalhes do Relatório Técnico</h5>
-            <hr style="border-top: 1px solid var(--color-border1);">
-            
-            <div class="card-text">
-                <p><strong>Estado:</strong> {{ investigation.status or "Aberto" }}</p>
-                <p><strong>Criada em:</strong> {{ investigation.created_at.strftime("%d/%m/%Y %H:%M") if investigation.created_at else "—" }}</p>
-                
-                <br>
-                <strong>Descrição do Incidente (RCA):</strong> 
-                
-                <div id="raw-markdown-content" style="display:none;">
-                    {{ investigation.description or "Sem descrição" }}
-                </div>
-                
-                <div id="formatted-report-content" class="content-markdown" style="color: var(--color-white); margin-top: 10px;">
-                    </div>
-            </div>
+    <div class="inv-head">
+        <div>
+            <a href="{{ url_for('investigation.list') }}" class="back-link"><i class="fas fa-arrow-left"></i> Investigações</a>
+            <h1>Investigação #{{ investigation.id }}</h1>
+        </div>
+        <div class="inv-head-actions">
+            {% if investigation.state == 'closed' %}
+                <span class="badge resolved big"><i class="fas fa-check-circle"></i> Concluída</span>
+            {% else %}
+                <span class="badge pending big"><i class="fas fa-hourglass-half"></i> Aberta</span>
+                <button class="table-button primary" onclick="showModal({
+                    title: 'Concluir investigação',
+                    body: '<p>Marcar esta investigação como concluída?</p>',
+                    actions: [
+                        { label: 'Concluir', onClick: () => fetch('{{ url_for('investigation.complete', id=investigation.id) }}', {method:'POST'}).then(()=>location.reload()) },
+                        { label: 'Cancelar', onClick: () => {} }
+                    ]
+                })"><i class="fas fa-check"></i> Concluir</button>
+            {% endif %}
         </div>
     </div>
 
-    <h3>Anomalias associadas</h3>
-    {% if investigation.anomalies %}
-        <ul class="list-group mb-3">
-        {% for anomaly in investigation.anomalies %}
-            <li class="list-group-item d-flex justify-content-between align-items-center">
-                <span><strong>Anomalia Nº {{ anomaly.id }}:</strong> {{ anomaly.description }}</span>
-                <form action="{{ url_for('investigation.remove_anomaly', inv_id=investigation.id, anomaly_id=anomaly.id) }}" method="POST" class="mb-0">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <button type="submit" class="btn btn-danger">Remover <i class="fas fa-trash"></i></button>
-                </form>
-            </li>
-        {% endfor %}
-        </ul>
-    {% else %}
-        <p>Sem anomalias associadas.</p>
-    {% endif %}
+    <div class="inv-meta">
+        <span><i class="fa-regular fa-calendar"></i> Criada: {{ investigation.created_at.strftime("%d/%m/%Y %H:%M") if investigation.created_at else "—" }}</span>
+        <span><i class="fa-solid fa-user"></i> {{ investigation.responsible.username if investigation.responsible else "Sistema" }}</span>
+        <span><i class="fa-solid fa-triangle-exclamation"></i> {{ investigation.anomalies|length }} anomalia(s)</span>
+    </div>
 
-    <h3>Notas</h3>
+    <div class="report-card">
+        <h5><i class="fa-solid fa-file-shield"></i> Relatório Forense (RCA)</h5>
+        <div id="raw-markdown-content" style="display:none;">{{ investigation.description or "Sem descrição" }}</div>
+        <div id="formatted-report-content" class="content-markdown"></div>
+    </div>
 
-    {% if investigation.notes.count() > 0 %}
-        <ul class="list-group mb-3">
-        {% for note in investigation.notes %}
-            <li class="list-group-item d-flex justify-content-between align-items-center">
-                <span>{{ note.content }}</span>
-                <small class="text-muted">{{ note.created_at.strftime("%d/%m/%Y %H:%M") }}</small>
-                <form action="{{ url_for('investigation.delete_note', inv_id=investigation.id, note_id=note.id) }}" method="POST" class="mb-0">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <button type="submit" class="btn btn-danger">Remover <i class="fas fa-trash"></i></button>
-                </form>
-            </li>
-        {% endfor %}
-        </ul>
-    {% else %}
-        <p>Sem notas associadas.</p>
-    {% endif %}
+    <section class="inv-section">
+        <h3><i class="fa-solid fa-triangle-exclamation"></i> Anomalias Associadas (Clique para ver detalhes)</h3>
+        {% if investigation.anomalies %}
+            <ul class="clean-list" style="list-style:none; padding:0; margin:0;">
+            {% for anomaly in investigation.anomalies %}
+                {% set anomaly_data = {
+                    'id': anomaly.id,
+                    'severity': anomaly.severity,
+                    'false_positive': anomaly.false_positive,
+                    'resolved': anomaly.resolved,
+                    'event_code': anomaly.event_code,
+                    'user': anomaly.user,
+                    'source': anomaly.source,
+                    'timestamp': anomaly.timestamp.strftime("%Y-%m-%d %H:%M:%S") if anomaly.timestamp else '',
+                    'description': anomaly.description,
+                    'reasoning': anomaly.reasoning
+                } %}
+                <li class="anom-item-card">
+                    <div class="anom-clickable-area" onclick='showAnomalyDetailsModal({{ anomaly_data|tojson|forceescape }})' title="Clique para abrir detalhes desta anomalia em popup">
+                        <div class="anom-badges">
+                            {% if anomaly.severity == 'critical' %}<span class="badge critical">Crítica</span>
+                            {% elif anomaly.severity == 'high' %}<span class="badge high">Alta</span>
+                            {% elif anomaly.severity == 'medium' %}<span class="badge medium">Média</span>
+                            {% else %}<span class="badge low">Baixa</span>{% endif %}
+                            {% if anomaly.false_positive %}<span class="badge fp"><i class="fa-solid fa-filter"></i> Falso positivo</span>{% endif %}
+                        </div>
+                        <span class="anom-desc"><strong>#{{ anomaly.id }}</strong> — {{ anomaly.description }}</span>
+                        <span class="view-details-btn"><i class="fa-solid fa-eye"></i> Ver Detalhes</span>
+                    </div>
+                    {% if investigation.state != 'closed' %}
+                    <button type="button" class="btn-icon danger" onclick="event.stopPropagation(); confirmRemoveAnomaly({{ investigation.id }}, {{ anomaly.id }});" title="Remover da Investigação"><i class="fas fa-trash"></i></button>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">Sem anomalias associadas.</p>
+        {% endif %}
+    </section>
 
-    <h5>Adicionar nota</h5>
-    <form action="{{ url_for('investigation.add_note', inv_id=investigation.id) }}" method="POST" class="mb-3">
-        <div class="mb-2">
-            <textarea name="content" class="form-control" rows="3" placeholder="Escreve a nota..." required></textarea>
-        </div>
-        <button type="submit" class="btn btn-primary btn-sm">Adicionar <i class="fas fa-plus"></i></button>
-    </form>
+    <section class="inv-section">
+        <h3><i class="fa-regular fa-note-sticky"></i> Notas</h3>
+        {% if investigation.notes.count() > 0 %}
+            <ul class="clean-list">
+            {% for note in investigation.notes %}
+                <li>
+                    <span class="note-body">{{ note.content }}</span>
+                    <span class="note-meta">
+                        <small class="muted">{{ note.created_at.strftime("%d/%m/%Y %H:%M") }}</small>
+                        <button type="button" class="btn-icon danger" onclick="confirmDeleteNote({{ investigation.id }}, {{ note.id }});" title="Eliminar"><i class="fas fa-trash"></i></button>
+                    </span>
+                </li>
+            {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">Sem notas.</p>
+        {% endif %}
 
-    <h3>Carregar novo ficheiro</h3>
-    <form action="{{ url_for('investigation.upload_file', inv_id=investigation.id) }}" method="POST" enctype="multipart/form-data" class="mb-3">
-        <div class="mb-2">
+        {% if investigation.state != 'closed' %}
+        <form action="{{ url_for('investigation.add_note', inv_id=investigation.id) }}" method="POST" class="add-note-form">
+            <textarea name="content" rows="2" placeholder="Escreve uma nota..." required></textarea>
+            <button type="submit" class="table-button primary"><i class="fas fa-plus"></i> Adicionar</button>
+        </form>
+        {% endif %}
+    </section>
+
+    <section class="inv-section">
+        <h3><i class="fa-solid fa-paperclip"></i> Ficheiros</h3>
+        {% if investigation.files.count() > 0 %}
+            <ul class="clean-list">
+            {% for file in investigation.files %}
+                <li>
+                    <a href="{{ url_for('investigation.download_file', inv_id=investigation.id, file_id=file.id) }}"><i class="fa-regular fa-file"></i> {{ file.filename }}</a>
+                    <button type="button" class="btn-icon danger" onclick="confirmDeleteFile({{ investigation.id }}, {{ file.id }}, '{{ file.filename|escape }}');" title="Apagar"><i class="fas fa-trash"></i></button>
+                </li>
+            {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">Sem ficheiros.</p>
+        {% endif %}
+
+        {% if investigation.state != 'closed' %}
+        <form action="{{ url_for('investigation.upload_file', inv_id=investigation.id) }}" method="POST" enctype="multipart/form-data" class="upload-form">
             <input type="file" name="file" required>
-        </div>
-        <button type="submit" class="btn btn-primary btn-sm">Carregar <i class="fas fa-upload"></i></button>
-    </form>
-
-    <h3>Ficheiros associados</h3>
-    {% if investigation.files.count() > 0 %}
-        <ul class="list-group mb-3">
-        {% for file in investigation.files %}
-            <li class="list-group-item d-flex justify-content-between align-items-center">
-                <a href="{{ url_for('investigation.download_file', inv_id=investigation.id, file_id=file.id) }}">
-                    {{ file.filename }}
-                </a>
-                <form action="{{ url_for('investigation.delete_file', inv_id=investigation.id, file_id=file.id) }}" method="POST" class="mb-0">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <button type="submit" class="btn btn-danger">Apagar <i class="fas fa-trash"></i></button>
-                </form>
-            </li>
-        {% endfor %}
-        </ul>
-    {% else %}
-        <p>Sem ficheiros associados.</p>
-    {% endif %}
-
-    <button type="button" class="table-button" onclick="window.location.href='{{ url_for('investigation.list')}}'">
-        Voltar <i class="fas fa-arrow-left"></i>
-    </button>
+            <button type="submit" class="table-button"><i class="fas fa-upload"></i> Carregar</button>
+        </form>
+        {% endif %}
+    </section>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/default.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
-
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        const rawMarkdownEl = document.getElementById('raw-markdown-content');
-        const targetDisplayEl = document.getElementById('formatted-report-content');
-        
-        if (rawMarkdownEl && targetDisplayEl) {
-            let rawText = rawMarkdownEl.textContent;
-            
-            // Corrige quebras de linha literais (\n textuais em strings de logs)
-            rawText = rawText.replace(/\\n/g, '\n');
-            
-            // Processa o Markdown -> HTML Sanitizado
-            const rendered = marked.parse(rawText || '');
-            const safeHtml = DOMPurify.sanitize(rendered);
-            
-            // Injeta na View
-            targetDisplayEl.innerHTML = safeHtml;
-            
-            // Ativa coloração de blocos de código se existirem logs colados
-            if (window.hljs) {
-                hljs.highlightAll();
-            }
+        const raw = document.getElementById('raw-markdown-content');
+        const target = document.getElementById('formatted-report-content');
+        if (raw && target) {
+            let text = raw.textContent.replace(/\\n/g, '\n');
+            target.innerHTML = DOMPurify.sanitize(marked.parse(text || ''));
+            if (window.hljs) hljs.highlightAll();
         }
     });
-</script>
 
-<style>
-    .table-button {
-        background-color: var(--color-secondary);
-        cursor: pointer;
-        text-decoration: none;
+    function showAnomalyDetailsModal(data) {
+        const sevLabels = { low: 'Baixa', medium: 'Média', high: 'Alta', critical: 'Crítica' };
+        const sevBadge = `<span class="badge ${data.severity}">${sevLabels[data.severity] || data.severity}</span>`;
+        const fpBadge = data.false_positive ? '<span class="badge fp"><i class="fa-solid fa-filter"></i> Falso Positivo</span>' : '';
+        const statusBadge = data.resolved ? '<span class="badge resolved"><i class="fa-solid fa-check"></i> Resolvido</span>' : '<span class="badge pending"><i class="fa-solid fa-clock"></i> Pendente</span>';
+
+        showModal({
+            size: 'large',
+            title: `<i class="fa-solid fa-shield-halved" style="color:#5fc319;"></i> Detalhes da Anomalia #${data.id}`,
+            body: `
+                <div style="display:flex; flex-direction:column; gap:14px; text-align:left;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        ${sevBadge} ${statusBadge} ${fpBadge}
+                    </div>
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; background:#111827; padding:14px; border-radius:10px; border:1px solid rgba(255,255,255,0.08); font-size:0.88rem;">
+                        <div><strong style="color:#9da3ae;">ID Anomalia:</strong> <span style="color:#ffffff;">#${data.id}</span></div>
+                        <div><strong style="color:#9da3ae;">Event Code:</strong> <span style="color:#00bfff;">${data.event_code || '—'}</span></div>
+                        <div><strong style="color:#9da3ae;">Utilizador:</strong> <span style="color:#ffffff;">${data.user || '—'}</span></div>
+                        <div><strong style="color:#9da3ae;">Origem:</strong> <span style="color:#ffffff;">${data.source || '—'}</span></div>
+                        <div style="grid-column: span 2;"><strong style="color:#9da3ae;">Timestamp:</strong> <span style="color:#e0e0e0;">${data.timestamp || '—'}</span></div>
+                    </div>
+
+                    <div>
+                        <strong style="color:#5fc319; font-size:0.92rem;"><i class="fa-solid fa-file-lines"></i> Descrição do Evento:</strong>
+                        <div style="background:#111827; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.08); margin-top:6px; color:#e0e0e0; font-size:0.88rem; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; white-space:pre-wrap; word-break:break-all;">${data.description || 'Sem descrição'}</div>
+                    </div>
+
+                    <div>
+                        <strong style="color:#00bfff; font-size:0.92rem;"><i class="fa-solid fa-brain"></i> Análise Forense / Justificação (RCA):</strong>
+                        <div style="background:#111827; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.08); margin-top:6px; color:#c0c5ce; font-size:0.88rem; line-height:1.5; white-space:pre-wrap;">${data.reasoning || 'Sem justificação forense registada.'}</div>
+                    </div>
+
+                    <div style="margin-top:4px;">
+                        <button type="button" class="table-button primary" onclick="fetchAndShowRawLog(${data.id})" style="width:100%; justify-content:center; padding:10px; font-weight:600;">
+                            <i class="fa-solid fa-server"></i> Ver Log Bruto do Elasticsearch (Telemetria)
+                        </button>
+                        <div id="raw-log-container-${data.id}" style="display:none; margin-top:12px;"></div>
+                    </div>
+                </div>
+            `,
+            actions: [
+                { label: 'Fechar', onClick: () => {} }
+            ]
+        });
     }
-/* ---------- INVESTIGATION PAGE ---------- */
 
-.container {
-  color: var(--color-text);
-  background: var(--color-main);
-  padding: 20px;
-  border-radius: 10px;
-}
+    async function fetchAndShowRawLog(anomalyId) {
+        const rawBox = document.getElementById(`raw-log-container-${anomalyId}`);
+        if (!rawBox) return;
 
-h1, h3, h5 {
-  color: var(--color-white);
-  margin-bottom: 15px;
-}
+        if (rawBox.style.display === 'block') {
+            rawBox.style.display = 'none';
+            return;
+        }
 
-.card {
-  border: 1px solid var(--color-border1);
-  border-radius: 10px;
-  padding: 10px;
-}
+        rawBox.style.display = 'block';
+        rawBox.innerHTML = '<p style="color:#00bfff; font-size:0.85rem; padding:10px;"><i class="fa-solid fa-spinner fa-spin"></i> A consultar o Elasticsearch em tempo real...</p>';
 
-.card-body p {
-  margin: 6px 0;
-  color: var(--color-white);
-  white-space: pre-wrap;   
-  word-wrap: break-word;  
-  font-family: inherit; 
-}
+        const sanitizeText = (str) => {
+            if (window.DOMPurify) return DOMPurify.sanitize(String(str));
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        };
 
-.content-markdown p {
-  margin: 0 0 1em 0;
-  color: var(--color-text);
-}
-.content-markdown h3 {
-  color: var(--color-white);
-  margin-top: 20px;
-  margin-bottom: 10px;
-  font-size: 1.3em;
-}
-.content-markdown ul, .content-markdown ol {
-  margin-bottom: 1em;
-  padding-left: 20px;
-  color: var(--color-text);
-}
-.content-markdown li {
-  margin-bottom: 4px;
-}
-.content-markdown strong {
-  color: var(--color-white);
-}
+        try {
+            const res = await fetch(`/anomalies/${anomalyId}/raw_log`);
+            const data = await res.json();
 
-.list-group {
-  border: none;
-}
+            if (data.ok && data.log) {
+                const jsonStr = JSON.stringify(data.log, null, 2);
+                const noticeHtml = data.notice ? `
+                    <div style="background:rgba(255, 206, 84, 0.1); border:1px solid rgba(255, 206, 84, 0.3); padding:10px 12px; border-radius:8px; margin-bottom:8px; color:#ffce54; font-size:0.82rem;">
+                        <i class="fa-solid fa-triangle-exclamation"></i> ${sanitizeText(data.notice)}
+                    </div>` : '';
+                rawBox.innerHTML = `
+                    ${noticeHtml}
+                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                        <strong style="color:#8fe04e; font-size:0.85rem;"><i class="fa-solid fa-database"></i> Telemetria Bruta do Elasticsearch (ID: ${sanitizeText(data.log.es_id || data.log_id)})</strong>
+                        <span class="user-badge approved" style="font-size:0.72rem;">Índice: lmd-windows-logs-raw</span>
+                    </div>
+                    <pre style="background:#0a0e17; color:#5fc319; padding:14px; border-radius:10px; border:1px solid rgba(95,195,25,0.3); font-size:0.82rem; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; max-height:280px; overflow-y:auto; margin:0; white-space:pre-wrap; word-break:break-all;">${sanitizeText(jsonStr)}</pre>
+                `;
+            } else {
+                const fallbackStr = JSON.stringify(data.anomaly || data, null, 2);
+                rawBox.innerHTML = `
+                    <div style="background:rgba(255, 206, 84, 0.12); border:1px solid rgba(255, 206, 84, 0.35); padding:12px 14px; border-radius:10px; margin-bottom:10px;">
+                        <div style="color:#ffce54; font-size:0.88rem; font-weight:700; display:flex; align-items:center; gap:8px;">
+                            <i class="fa-solid fa-triangle-exclamation" style="font-size:1.1rem;"></i> Sem ID Válido do Elasticsearch
+                        </div>
+                        <p style="color:#e0e0e0; font-size:0.83rem; margin:6px 0 0 0; line-height:1.45;">
+                            ${sanitizeText(data.message || 'Não existe um ID de documento individual válido do Elasticsearch para esta anomalia.')}
+                        </p>
+                    </div>
+                    <strong style="color:#9da3ae; font-size:0.8rem; display:block; margin-bottom:4px;"><i class="fa-solid fa-table"></i> Metadados Registados na Base de Dados:</strong>
+                    <pre style="background:#0a0e17; color:#e0e0e0; padding:12px; border-radius:10px; border:1px solid rgba(255,255,255,0.1); font-size:0.82rem; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; max-height:200px; overflow-y:auto; margin:0; white-space:pre-wrap;">${sanitizeText(fallbackStr)}</pre>
+                `;
+            }
+        } catch (e) {
+            rawBox.innerHTML = `<p style="color:#ff6b6b; font-size:0.85rem; padding:8px;"><i class="fa-solid fa-circle-exclamation"></i> Falha ao consultar o Elasticsearch: ${sanitizeText(e.message || e)}</p>`;
+        }
+    }
 
-.list-group-item {
-    color: var(--color-text);
-    border: 1px solid var(--color-border1);
-    border-radius: 6px;
-    margin-bottom: 6px;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px;
-    display: grid;
-    grid-auto-flow: column;
-    grid-column-gap: 10px;
-    white-space: pre-wrap;   /* preserva \n e \t */
-    word-wrap: break-word;   /* evita overflow horizontal */
-    font-family: inherit; 
-}
+    function confirmRemoveAnomaly(invId, anomalyId) {
+        showModal({
+            title: '<i class="fa-solid fa-triangle-exclamation" style="color:#ef4444;"></i> Confirmar Remoção de Anomalia',
+            body: '<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende remover esta anomalia da investigação?</p>',
+            actions: [
+                {
+                    label: 'Remover Anomalia',
+                    onClick: () => {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = `/investigations/${invId}/remove_anomaly/${anomalyId}`;
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                },
+                { label: 'Cancelar', onClick: () => {} }
+            ]
+        });
+    }
 
-.list-group-item a {
-  color: var(--color-gpt3); /* verde para destacar links */
-  text-decoration: none;
-  font-weight: 500;
-  
-}
+    function confirmDeleteNote(invId, noteId) {
+        showModal({
+            title: '<i class="fa-solid fa-trash-can" style="color:#ef4444;"></i> Confirmar Eliminação de Nota',
+            body: '<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende eliminar esta nota da investigação?</p>',
+            actions: [
+                {
+                    label: 'Eliminar Nota',
+                    onClick: () => {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = `/investigations/${invId}/delete_note/${noteId}`;
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                },
+                { label: 'Cancelar', onClick: () => {} }
+            ]
+        });
+    }
 
-.list-group-item a:hover {
-  text-decoration: underline;
-}
-
-form button {
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 0.9em;
-}
-
-.btn-primary {
-  background-color: var(--color-gpt4);
-  border: none;
-  transition: background 0.2s;
-}
-
-.btn-primary:hover {
-  background-color: var(--color-secondary);
-}
-
-.btn-danger {
-  background-color: #b91c1c;
-  border: none;
-}
-
-.btn-danger:hover {
-  background-color: #dc2626;
-}
-
-textarea.form-control {
-  background: var(--color-main);
-  border: 1px solid var(--color-border1);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 10px;
-}
-
-textarea.form-control:focus {
-  outline: none;
-  border-color: var(--color-gpt3);
-  box-shadow: 0 0 0 2px rgba(95,195,25,0.4);
-}
-
-input[type="file"] {
-  background: var(--color-main);
-  color: var(--color-text);
-  border: 1px solid var(--color-border1);
-  border-radius: 6px;
-  padding: 6px;
-}
-
-.table-button {
-  background: var(--color-button-hover);
-  color: var(--color-text);
-  border-radius: 8px;
-  padding: 10px 14px;
-  transition: background 0.2s;
-  margin-top: 15px;
-}
-
-.table-button:hover {
-  background: var(--color-gpt3);
-  color: #fff;
-}
-
-</style>
+    function confirmDeleteFile(invId, fileId, filename) {
+        showModal({
+            title: '<i class="fa-solid fa-trash-can" style="color:#ef4444;"></i> Confirmar Eliminação de Ficheiro',
+            body: `<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende apagar o ficheiro <strong>${filename}</strong>?</p>`,
+            actions: [
+                {
+                    label: 'Apagar Ficheiro',
+                    onClick: () => {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = `/investigations/${invId}/delete_file/${fileId}`;
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                },
+                { label: 'Cancelar', onClick: () => {} }
+            ]
+        });
+    }
+</script>
 {% endblock %}

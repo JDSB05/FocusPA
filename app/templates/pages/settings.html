@@ -3,21 +3,25 @@
 
 {% block content %}
 <style>
-  .settings-wrap { max-width: 980px; margin: 0 auto; padding: 24px; }
+  .settings-wrap { max-width: 980px; margin: 0 auto; padding: 12px 0; }
   .settings-wrap h1 { margin-bottom: 6px; }
   .settings-card {
-    background: #fff; border: 1px solid #e3e6ea; border-radius: 10px;
-    padding: 22px 26px; margin-bottom: 26px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 22px 26px;
+    margin-bottom: 26px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
   }
-  .settings-card h2 { margin: 0 0 4px 0; font-size: 1.25rem; }
-  .settings-card .sub { color: #6b7280; margin-bottom: 16px; font-size: .95rem; }
+  .settings-card h2 { margin: 0 0 4px 0; font-size: 1.2rem; color: var(--color-text, #e0e0e0); }
+  .settings-card .sub { color: var(--color-groupings, #9da3ae); margin-bottom: 16px; font-size: .9rem; }
   .daemon-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .daemon-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
   .daemon-dot.on { background: #2ecc71; box-shadow: 0 0 6px #2ecc71; }
   .daemon-dot.off { background: #e74c3c; }
   .btn-daemon {
     padding: 10px 22px; border: none; border-radius: 8px; cursor: pointer;
-    font-size: 1rem; font-weight: 600; color: #fff;
+    font-size: 0.95rem; font-weight: 600; color: #fff;
   }
   .btn-daemon.start { background: #2ecc71; }
   .btn-daemon.stop { background: #e74c3c; }
@@ -26,27 +30,31 @@
     background: #111827; color: #d1d5db; font-family: Consolas, monospace;
     font-size: .8rem; padding: 12px; border-radius: 8px; max-height: 260px;
     overflow-y: auto; white-space: pre-wrap; margin-top: 14px; display: none;
+    border: 1px solid var(--color-border1);
   }
-  .param { padding: 14px 0; border-bottom: 1px solid #eef0f2; }
+  .param { padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
   .param:last-of-type { border-bottom: none; }
   .param-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  .param-top label { font-weight: 600; font-size: 1rem; }
-  .param-top code { color: #6b7280; font-size: .8rem; }
-  .param-help { color: #6b7280; font-size: .9rem; margin-top: 4px; max-width: 640px; }
+  .param-top label { font-weight: 600; font-size: 0.95rem; color: var(--color-text, #e0e0e0); }
+  .param-top code { color: #00bfff; font-size: .8rem; }
+  .param-help { color: var(--color-groupings, #9da3ae); font-size: .85rem; margin-top: 4px; max-width: 640px; }
   .param input[type=text] {
-    width: 220px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px;
-    font-size: .95rem;
+    width: 220px; padding: 8px 10px; border: 1px solid var(--color-border1); border-radius: 6px;
+    font-size: .9rem; background: #111827; color: #e0e0e0;
   }
-  .param select { width: 220px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+  .param select { width: 220px; padding: 8px 10px; border: 1px solid var(--color-border1); border-radius: 6px; background: #111827; color: #e0e0e0; }
   .btn-save {
     margin-top: 18px; padding: 12px 28px; border: none; border-radius: 8px;
-    background: #3498db; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer;
+    background: var(--color-gpt3, #5fc319); color: #fff; font-size: 0.95rem; font-weight: 600; cursor: pointer;
   }
-  .env-nota { color: #92400e; background: #fef3c7; border-radius: 6px; padding: 10px 14px; margin-top: 14px; font-size: .9rem; }
+  .env-nota {
+    color: #ffce54; background: rgba(240, 180, 20, 0.14); border: 1px solid rgba(240, 180, 20, 0.35);
+    border-radius: 8px; padding: 12px 16px; margin-top: 16px; font-size: .85rem;
+  }
 </style>
 
-<div class="settings-wrap">
-  <h1><i class="fa-solid fa-gear"></i> Configurações</h1>
+<div class="settings-wrap page-fade">
+  <h1><i class="fa-solid fa-gear" style="color:var(--color-gpt3, #5fc319);"></i> Configurações</h1>
   <p class="sub" style="color:#6b7280; margin-bottom:22px;">Controlo do serviço de deteção e parâmetros do sistema.</p>
 
   <!-- ============ DAEMON ============ -->
@@ -69,38 +77,61 @@
     <div id="daemon-log"></div>
   </div>
 
-  <!-- ============ PARÂMETROS ============ -->
+  <!-- ============ POLÍTICAS FORENSES JSON ============ -->
   <div class="settings-card">
-    <h2>Parâmetros do sistema (.env)</h2>
-    <p class="sub">Cada parâmetro tem uma explicação simples. As alterações são gravadas no
-      ficheiro de configuração e entram em vigor no próximo arranque do daemon.</p>
+    <h2><i class="fa-solid fa-file-shield" style="color:#00bfff; margin-right:8px;"></i> Regras Forenses & Admins (policy.json)</h2>
+    <p class="sub">Gestão gráfica da lista de administradores autorizados, diretórios sensíveis protegidos e heurísticas adicionais do investigador RCA.</p>
+    <button type="button" onclick="location.href='/security_policy/page'" class="table-button primary" style="padding:10px 20px;">
+      <i class="fa-solid fa-sliders"></i> Abrir Editor de Políticas Forenses (policy.json)
+    </button>
+  </div>
 
-    <form id="env-form">
-      {% for p in params %}
+  <!-- ============ GESTÃO DE UTILIZADORES & APROVAÇÕES ============ -->
+  <div class="settings-card">
+    <h2><i class="fa-solid fa-users-gear" style="color:#ffce54; margin-right:8px;"></i> Gestão de Utilizadores & Aprovações SOC</h2>
+    <p class="sub">Painel de administração para aprovação de contas de novos analistas, gestão de permissões e atibuição de funções.</p>
+    <button type="button" onclick="location.href='/users/'" class="table-button primary" style="padding:10px 20px;">
+      <i class="fa-solid fa-user-check"></i> Gerir Utilizadores & Aprovar Contas
+    </button>
+  </div>
+
+  <!-- ============ PARÂMETROS ORGANIZADOS POR CATEGORIA ============ -->
+  <form id="env-form">
+    {% for cat in categories %}
+    <div class="settings-card">
+      <h2><i class="fa-solid {{ cat.icon }}" style="color:var(--color-gpt3, #5fc319); margin-right:8px;"></i> {{ cat.name }}</h2>
+      <p class="sub">Variáveis de ambiente do ficheiro <code>.env</code> para esta secção com explicações em PT-PT.</p>
+
+      {% for p in cat.params %}
       <div class="param">
         <div class="param-top">
-          <div>
+          <div style="flex:1;">
             <label for="env-{{ p.key }}">{{ p.label }}</label>
             <code>({{ p.key }})</code>
             <div class="param-help">{{ p.help }}</div>
           </div>
-          {% if p.tipo == 'bool' %}
-          <select id="env-{{ p.key }}" name="{{ p.key }}">
-            {% set v = p.valor|lower %}
-            <option value="true" {{ 'selected' if v in ('1','true','yes') }}>Ligado</option>
-            <option value="false" {{ 'selected' if v not in ('1','true','yes') }}>Desligado</option>
-          </select>
-          {% else %}
-          <input type="text" id="env-{{ p.key }}" name="{{ p.key }}" value="{{ p.valor }}">
-          {% endif %}
+          <div style="margin-left:16px;">
+            {% if p.tipo == 'bool' %}
+            <select id="env-{{ p.key }}" name="{{ p.key }}">
+              {% set v = p.valor|lower %}
+              <option value="true" {{ 'selected' if v in ('1','true','yes') }}>Ligado</option>
+              <option value="false" {{ 'selected' if v not in ('1','true','yes') }}>Desligado</option>
+            </select>
+            {% else %}
+            <input type="text" id="env-{{ p.key }}" name="{{ p.key }}" value="{{ p.valor }}">
+            {% endif %}
+          </div>
         </div>
       </div>
       {% endfor %}
-      <button type="submit" class="btn-save"><i class="fa-solid fa-floppy-disk"></i> Guardar parâmetros</button>
-      <div class="env-nota">⚠ As alterações só se aplicam ao <strong>próximo arranque</strong> do daemon
-        (e da app, no caso dos modelos do chat). Se o daemon estiver a correr, desliga-o e volta a ligá-lo.</div>
-    </form>
-  </div>
+    </div>
+    {% endfor %}
+
+    <div class="settings-card" style="text-align:right;">
+      <button type="submit" class="btn-save" style="margin:0;"><i class="fa-solid fa-floppy-disk"></i> Guardar Todos os Parâmetros (.env)</button>
+      <div class="env-nota" style="text-align:left;">⚠ As alterações são gravadas no ficheiro <code>app/.env</code> e aplicam-se ao <strong>próximo arranque</strong> do daemon e da aplicação. Se o daemon estiver a correr, desliga-o e volta a ligá-lo.</div>
+    </div>
+  </form>
 </div>
 {% endblock %}
 
@@ -121,7 +152,19 @@
     btnDaemon.className = 'btn-daemon ' + (daemonAtivo ? 'stop' : 'start');
   }
 
-  btnDaemon.addEventListener('click', async () => {
+  btnDaemon.addEventListener('click', () => {
+    const acaoText = daemonAtivo ? 'Desligar' : 'Ligar';
+    showModal({
+      title: `<i class="fa-solid fa-power-off" style="color:${daemonAtivo ? '#ffce54' : '#5fc319'};"></i> Confirmar ${acaoText} Daemon`,
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende <strong>${acaoText.toLowerCase()}</strong> o serviço de deteção de anomalias em background?</p>`,
+      actions: [
+        { label: `${acaoText} Serviço`, onClick: () => executeToggleDaemon() },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  });
+
+  async function executeToggleDaemon() {
     btnDaemon.disabled = true;
     btnDaemon.textContent = daemonAtivo ? 'A desligar…' : 'A ligar…';
     try {
@@ -134,7 +177,7 @@
     } finally {
       btnDaemon.disabled = false;
     }
-  });
+  }
 
   btnLog.addEventListener('click', async () => {
     logVisivel = !logVisivel;
@@ -155,10 +198,22 @@
   }
   setInterval(atualizarLog, 5000);
 
-  document.getElementById('env-form').addEventListener('submit', async (ev) => {
+  document.getElementById('env-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
+    const form = ev.target;
+    showModal({
+      title: '<i class="fa-solid fa-sliders" style="color:#5fc319;"></i> Confirmar Alterações nas Configurações (.env)',
+      body: '<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende guardar os novos parâmetros no ficheiro <code>.env</code>?</p>',
+      actions: [
+        { label: 'Guardar Parâmetros', onClick: () => executeSaveEnv(form) },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  });
+
+  async function executeSaveEnv(formEl) {
     const dados = {};
-    new FormData(ev.target).forEach((v, k) => dados[k] = v);
+    new FormData(formEl).forEach((v, k) => dados[k] = v);
     try {
       const res = await fetch('/settings/env', {
         method: 'POST',
@@ -170,6 +225,6 @@
     } catch (e) {
       showFlashToast('erro', 'Falha ao guardar: ' + e);
     }
-  });
+  }
 </script>
 {% endblock %}

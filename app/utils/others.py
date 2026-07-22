@@ -11,6 +11,30 @@ def get_client_ip():
     return request.remote_addr
 
 
+def log_user_action(action: str, resource: str = None, user_id: int = None):
+    """Regista uma ação de auditoria na tabela AccessLog."""
+    try:
+        from flask_login import current_user
+        from ..extensions import db
+        from ..model import AccessLog
+
+        uid = user_id
+        if uid is None and hasattr(current_user, 'is_authenticated') and current_user.is_authenticated:
+            uid = getattr(current_user, 'id', None)
+
+        log = AccessLog(
+            user_id=uid,
+            action=action,
+            resource=resource or (request.path if request else None),
+            ip_address=get_client_ip() if request else "127.0.0.1",
+            meta_info={"user_agent": request.user_agent.string if request and hasattr(request, 'user_agent') else None}
+        )
+        db.session.add(log)
+        db.session.commit()
+    except Exception as e:
+        print(f"[WARN] Falha ao registar AccessLog ({action}): {e}", flush=True)
+
+
 
 ollama = Client(host=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
 

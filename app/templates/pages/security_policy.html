@@ -1,55 +1,176 @@
 {% extends "layout.html" %}
-{% block title %}Políticas de Segurança{% endblock %}
+{% block title %}Políticas de Segurança Forenses — FOCUS-PA{% endblock %}
+
+{% block styles %}
+<style>
+  .policy-editor-wrap { max-width: 980px; margin: 0 auto; }
+  
+  .policy-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 22px 26px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  }
+
+  .policy-card h2 {
+    margin: 0 0 6px 0;
+    font-size: 1.15rem;
+    color: var(--color-text, #ffffff);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .policy-card .help {
+    color: var(--color-groupings, #9da3ae);
+    font-size: 0.88rem;
+    margin-bottom: 16px;
+  }
+
+  .chip-container {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(95, 195, 25, 0.12);
+    border: 1px solid rgba(95, 195, 25, 0.3);
+    border-radius: 20px;
+    padding: 5px 12px;
+    color: #8fe04e;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .chip button {
+    border: none;
+    background: none;
+    color: #ff6b6b;
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 1rem;
+    padding: 0;
+    line-height: 1;
+  }
+
+  .chip button:hover {
+    color: #ff4d4d;
+    background: none;
+  }
+
+  .dark-input {
+    background: #111827 !important;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.12)) !important;
+    border-radius: 8px !important;
+    padding: 10px 14px !important;
+    color: #ffffff !important;
+    font-size: 0.9rem !important;
+    box-sizing: border-box !important;
+  }
+
+  .dark-input:focus {
+    outline: none !important;
+    border-color: var(--color-gpt3, #5fc319) !important;
+    box-shadow: 0 0 0 3px rgba(95, 195, 25, 0.18) !important;
+  }
+
+  .dir-card {
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px dashed rgba(255, 255, 255, 0.15);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 14px;
+  }
+
+  pre.preview {
+    background: #090d16;
+    color: #00bfff;
+    border: 1px solid rgba(0, 191, 255, 0.2);
+    padding: 14px 18px;
+    border-radius: 10px;
+    overflow: auto;
+    max-height: 380px;
+    font-family: Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+
+  .btn-action {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .btn-primary { background: #5fc319; color: #fff; }
+  .btn-primary:hover { background: #4ea914; }
+
+  .btn-secondary { background: rgba(255, 255, 255, 0.08); color: #d1d5db; border: 1px solid rgba(255, 255, 255, 0.12); }
+  .btn-secondary:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+  .btn-danger { background: rgba(239, 68, 68, 0.2); color: #ff6b6b; border: 1px solid rgba(239, 68, 68, 0.4); }
+  .btn-danger:hover { background: rgba(239, 68, 68, 0.35); color: #fff; }
+</style>
+{% endblock %}
 
 {% block content %}
-<style>
-  .section{margin:20px 0;padding:16px;border:1px solid #e5e7eb;border-radius:14px;background:#fff}
-  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
-  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:999px;padding:6px 10px;margin:4px 6px 0 0; color: #000}
-  .chip button{border:none;background:transparent;cursor:pointer;font-weight:bold}
-  .btn{cursor:pointer;border:none;border-radius:10px;padding:10px 14px}
-  .btn-primary{background:#2563eb;color:#fff}
-  .btn-secondary{background:#606060}
-  .btn-danger{background:#ef4444;color:#fff}
-  .input, textarea{border:1px solid #cbd5e1;border-radius:10px;padding:10px;width:94%}
-  .input.sm{max-width:280px}
-  .dir-card{border:1px dashed #cbd5e1;border-radius:12px;padding:12px;margin-top:12px}
-  .help{color:#6b7280;font-size:0.9em}
-  pre.preview{background:#0b1020;color:#d1e7ff;padding:12px;border-radius:10px;overflow:auto;max-height:380px}
-  .h2{color:#000}
-</style>
-
-<h1>Políticas de Segurança</h1>
-<p class="help">Usernames são <b>case-insensitive</b>. Em <i>allowed_users</i>, <code>*</code> é wildcard.</p>
-
-<div class="section">
-  <h2 class="h2">Admins</h2>
-  <div id="admins-chips" class="row"></div>
-  <div class="row">
-    <input id="admin-input" class="input sm" placeholder="novo admin (ex.: alice)" />
-    <button class="btn btn-secondary" onclick="addAdmin()">Adicionar</button>
+<div class="policy-editor-wrap page-fade">
+  
+  <div style="margin-bottom: 22px;">
+    <h1 style="font-size:1.6rem; margin:0 0 4px 0;"><i class="fa-solid fa-file-shield" style="color:var(--color-gpt3, #5fc319);"></i> Editor de Políticas de Segurança (policy.json)</h1>
+    <p class="help" style="margin:0;">Definição estruturada de administradores, diretórios sensíveis e heurísticas do investigador RCA.</p>
   </div>
-</div>
 
-<div class="section">
-  <h2 class="h2">Diretórios sensíveis</h2>
-  <div id="dirs-container"></div>
-  <button class="btn btn-secondary" style="margin-top:10px" onclick="addDir()">+ Adicionar diretório</button>
-</div>
-
-<div class="section">
-  <h2 class="h2">Notas</h2>
-  <textarea id="custom-prompt" rows="4" class="input" placeholder="Notas/heurísticas adicionais a passar ao LLM"></textarea>
-</div>
-
-<div class="section">
-  <h2 class="h2">Preview JSON</h2>
-  <pre class="preview" id="json-preview">{}</pre>
-  <div class="row" style="margin-top:10px">
-    <button class="btn btn-primary" onclick="saveAll()">Guardar</button>
-    <button class="btn btn-secondary" onclick="reloadAll()">Repor</button>
+  <!-- ADMINS -->
+  <div class="policy-card">
+    <h2><i class="fa-solid fa-user-shield" style="color:#5fc319;"></i> Utilizadores Administradores (Admins)</h2>
+    <p class="help">Lista de utilizadores autorizados a realizar ações administrativas. Nomes de utilizador não diferenciam maiúsculas de minúsculas.</p>
+    <div id="admins-chips" class="chip-container"></div>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <input id="admin-input" class="dark-input" style="max-width:280px;" placeholder="novo admin (ex.: alice)" />
+      <button class="btn-action btn-secondary" onclick="addAdmin()"><i class="fa-solid fa-plus"></i> Adicionar Admin</button>
+    </div>
   </div>
-  <p id="msg" class="help"></p>
+
+  <!-- DIRETÓRIOS SENSÍVEIS -->
+  <div class="policy-card">
+    <h2><i class="fa-solid fa-folder-tree" style="color:#00bfff;"></i> Diretórios Sensíveis e Permissões</h2>
+    <p class="help">Mapeamento de caminhos críticos e utilizadores autorizados. Em <i>allowed_users</i>, use <code>*</code> como wildcard global.</p>
+    <div id="dirs-container"></div>
+    <button class="btn-action btn-secondary" style="margin-top:16px" onclick="addDir()"><i class="fa-solid fa-folder-plus"></i> Adicionar Diretório Sensível</button>
+  </div>
+
+  <!-- HEURÍSTICAS ADICIONAIS -->
+  <div class="policy-card">
+    <h2><i class="fa-solid fa-lightbulb" style="color:#ffce54;"></i> Heurísticas & Prompt Adicional do LLM</h2>
+    <p class="help">Notas contextuais adicionais injetadas no prompt do agente investigador durante as análises RCA.</p>
+    <textarea id="custom-prompt" rows="4" class="dark-input" style="width:100%;" placeholder="Notas/heurísticas adicionais a passar ao LLM..."></textarea>
+  </div>
+
+  <!-- PREVIEW & AÇÕES -->
+  <div class="policy-card">
+    <h2><i class="fa-solid fa-code" style="color:#b388ff;"></i> Pré-visualização do Ficheiro JSON (policy.json)</h2>
+    <pre class="preview" id="json-preview">{}</pre>
+    <div style="display:flex; gap:12px; margin-top:16px;">
+      <button class="btn-action btn-primary" onclick="saveAll()"><i class="fa-solid fa-floppy-disk"></i> Guardar Política (policy.json)</button>
+      <button class="btn-action btn-secondary" onclick="reloadAll()"><i class="fa-solid fa-rotate"></i> Repor Valores Originais</button>
+    </div>
+  </div>
+
 </div>
 
 <script>
@@ -87,11 +208,11 @@
     state.dirs.forEach((d,idx)=>{
       const card = el("div",{class:"dir-card"});
       const pathInput = el("input",{
-        class:"input", value:d.path || "", placeholder:"Path (ex.: C:\\\\Finance\\\\Payroll)",
+        class:"dark-input", style:"width:100%;", value:d.path || "", placeholder:"Caminho (ex.: C:\\Finance\\Payroll)",
         oninput:(ev)=>{state.dirs[idx].path = ev.target.value; updatePreview();}
       });
 
-      const chips = el("div",{class:"row", style:"margin-top:6px"});
+      const chips = el("div",{class:"chip-container", style:"margin-top:8px"});
       (d.allowed_users||[]).forEach((u,ui)=>{
         chips.appendChild(el("span",{class:"chip"},[
           u,
@@ -99,9 +220,9 @@
         ]));
       });
 
-      const addWrap = el("div",{class:"row", style:"margin-top:8px"});
-      const userInput = el("input",{class:"input sm", placeholder:'allowed user (ex.: alice ou "*")'});
-      const addBtn = el("button",{class:"btn btn-secondary", onclick:()=>{
+      const addWrap = el("div",{style:"display:flex; gap:10px; margin-top:10px; align-items:center;"});
+      const userInput = el("input",{class:"dark-input", style:"max-width:280px;", placeholder:'utilizador autorizado (ex.: alice ou "*")'});
+      const addBtn = el("button",{class:"btn-action btn-secondary", onclick:()=>{
         const val = (userInput.value||"").trim();
         if (!val) return;
         state.dirs[idx].allowed_users = state.dirs[idx].allowed_users || [];
@@ -110,23 +231,23 @@
         }
         userInput.value = "";
         renderAll();
-      }},"Adicionar");
+      }},"Adicionar Utilizador");
 
       addWrap.appendChild(userInput);
       addWrap.appendChild(addBtn);
 
-      const topRow = el("div",{class:"row"},[
+      const topRow = el("div",{style:"display:flex; gap:12px; align-items:flex-end; margin-bottom:10px;"},[
         el("div",{style:"flex:1"},[
-          el("label",{class:"help"},"Path"),
+          el("label",{class:"help", style:"display:block; margin-bottom:4px;"},"Caminho do Diretório (Path)"),
           pathInput
         ]),
-        el("div",{style:"min-width:120px"},[
-          el("button",{class:"btn btn-danger", onclick:()=>{state.dirs.splice(idx,1);renderAll();}},"Remover")
+        el("div",{},[
+          el("button",{class:"btn-action btn-danger", onclick:()=>{state.dirs.splice(idx,1);renderAll();}},"Remover Diretório")
         ])
       ]);
 
       card.appendChild(topRow);
-      card.appendChild(el("label",{class:"help"},"Allowed users"));
+      card.appendChild(el("label",{class:"help", style:"display:block; margin-top:10px;"},"Utilizadores Autorizados (Allowed Users)"));
       card.appendChild(chips);
       card.appendChild(addWrap);
 
@@ -156,7 +277,6 @@
   }
 
   async function reloadAll() {
-    setMsg("");
     try{
       const resp = await fetch('/security_policy/', { credentials: 'same-origin' });
       const data = await resp.json();
@@ -164,11 +284,23 @@
       state.dirs = data.dirs || [];
       state.custom_prompt = data.custom_prompt || "";
       renderAll();
-    }catch(e){ setMsg('❌ Erro a carregar.'); }
+    }catch(e){
+      if (window.showFlashToast) showFlashToast('erro', 'Erro ao carregar a política forense.');
+    }
   }
 
-  async function saveAll() {
-    setMsg("");
+  function saveAll() {
+    showModal({
+      title: '<i class="fa-solid fa-file-shield" style="color:#5fc319;"></i> Guardar Configuração Forense (policy.json)',
+      body: '<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende guardar e aplicar as novas regras de administradores, diretórios sensíveis e heurísticas do RCA?</p>',
+      actions: [
+        { label: 'Guardar e Aplicar', onClick: () => executeSaveAll() },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  async function executeSaveAll() {
     const payload = {
       admins: state.admins,
       dirs: state.dirs.map(d=>({ path:(d.path||"").trim(), allowed_users:[...(d.allowed_users||[])] })),
@@ -183,8 +315,10 @@
       });
       if(!resp.ok){ const b = await resp.json().catch(()=>({})); throw new Error(b.error||'Erro'); }
       await reloadAll();
-      setMsg('✅ Guardado com sucesso.');
-    }catch(e){ setMsg('❌ ' + e.message); }
+      if (window.showFlashToast) showFlashToast('sucesso', 'Política de segurança forense (policy.json) guardada com sucesso.');
+    }catch(e){
+      if (window.showFlashToast) showFlashToast('erro', 'Falha ao guardar: ' + e.message);
+    }
   }
 
   function addAdmin() {
@@ -200,8 +334,6 @@
     state.dirs.push({ path:"", allowed_users:[] });
     renderAll();
   }
-
-  function setMsg(t){ document.getElementById("msg").textContent = t || ""; }
 
   // init
   document.getElementById("custom-prompt").addEventListener("input", (e)=>{

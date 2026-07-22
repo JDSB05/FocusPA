@@ -3,12 +3,13 @@
   <div class="modal-container">
     <div class="modal-header">
       <h2 id="modal-title"></h2>
-      <button type="button" id="modal-close">&times;</button>
+      <button type="button" id="modal-close" aria-label="Fechar">&times;</button>
     </div>
     <div id="modal-body" class="modal-body"></div>
     <div id="modal-actions" class="modal-footer"></div>
   </div>
 </div>
+
 <style>
 .modal-overlay {
   position: fixed;
@@ -16,66 +17,135 @@
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(23, 23, 23, 0.75); /* usa --color-secondary com opacidade */
-  display: none; /* escondido por defeito */
+  background: rgba(10, 14, 23, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: none;
   align-items: center;
   justify-content: center;
   z-index: 9999;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  animation: modalOverlayFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.modal-overlay.modal-closing {
+  animation: modalOverlayFadeOut 0.2s ease forwards;
 }
 
 .modal-container {
-  background: var(--color-main); /* cor principal do fundo */
-  border-radius: 8px;
-  max-width: 500px;
-  width: 90%;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+  background: rgba(26, 32, 48, 0.96);
+  border-radius: 14px;
+  max-width: 640px;
+  width: 100%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6), 0 0 30px rgba(95, 195, 25, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-text, #e0e0e0);
   overflow: hidden;
-  border: 1px solid var(--color-border1);
-  color: var(--color-text);
+  animation: modalPopIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transition: max-width 0.25s ease;
+}
+
+.modal-closing .modal-container {
+  animation: modalPopOut 0.2s ease forwards;
 }
 
 .modal-header {
-  padding: 1rem;
-  border-bottom: 1px solid var(--color-border1);
-  background: var(--color-secondary);
-  color: var(--color-text);
+  padding: 1.2rem 1.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(17, 24, 39, 0.6);
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
+.modal-header h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .modal-header button {
-  background: none;
-  border: none;
-  color: var(--color-text);
-  font-size: 1.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #9da3ae;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 1.3rem;
+  line-height: 1;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
 }
 
 .modal-header button:hover {
-  color: var(--color-button-hover);
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 .modal-body {
-  padding: 1rem;
+  padding: 1.5rem 1.6rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
 }
 
 .modal-footer {
-  padding: 1rem;
-  border-top: 1px solid var(--color-border1);
-  background: var(--color-secondary);
+  padding: 1rem 1.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(17, 24, 39, 0.6);
   display: flex;
-  gap: 0.5rem;
+  gap: 0.8rem;
   justify-content: flex-end;
 }
 
-.modal-footer .btn {
-  background: var(--color-secondary);
-  border: 1px solid var(--color-border1);
-  color: var(--color-text);
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
+@keyframes modalOverlayFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
+@keyframes modalOverlayFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes modalPopOut {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+}
 </style>

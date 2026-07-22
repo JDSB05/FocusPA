@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # FOCUS-PA LogLLM - Dependencias Python (env conda: focus-gpu)
 # ==============================================================================
 #
@@ -29,6 +29,7 @@ flask-login>=0.6.0
 flask-sqlalchemy>=3.0.0
 flask-migrate>=4.0.0
 werkzeug>=3.0.0
+asgiref>=3.7.0            # rotas async do Flask / WSGI aosgi adapter
 psycopg2-binary>=2.9.0    # driver PostgreSQL (sem import direto)
 
 # RAG, Pesquisa & Embeddings (app/services/, mcp_server.py)

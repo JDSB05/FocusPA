@@ -15,88 +15,393 @@
 
   <!-- Toastify -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+
+  <!-- DOMPurify (disponibilidade global) -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
+
+  <style>
+    /* ================= PALETA SOC UNIFICADA ================= */
+    body {
+      background: #0f121b !important;
+      color: #f5f9ff !important;
+    }
+
+    #main {
+      background: #0f121b !important;
+      flex: 1;
+      min-height: 100vh;
+    }
+
+    /* ================= SIDEBAR MODERNO SOC ================= */
+    #sidebar {
+      background: #141722 !important;
+      border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+      padding: 16px 14px !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      background: rgba(95, 195, 25, 0.16);
+      border: 1px solid rgba(95, 195, 25, 0.35);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-gpt3, #5fc319);
+      font-size: 1.2rem;
+      box-shadow: 0 0 14px rgba(95, 195, 25, 0.2);
+    }
+
+    .brand-title {
+      display: block;
+      font-weight: 800;
+      font-size: 1.15rem;
+      color: #ffffff;
+      letter-spacing: -0.3px;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      display: block;
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: var(--color-gpt3, #5fc319);
+      letter-spacing: 1.2px;
+    }
+
+    .hide-sidebar {
+      background: rgba(255, 255, 255, 0.04) !important;
+      border: 1px solid rgba(255, 255, 255, 0.1) !important;
+      color: #9da3ae !important;
+      width: 32px !important;
+      height: 32px !important;
+      border-radius: 8px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 0 !important;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .hide-sidebar:hover {
+      background: rgba(255, 255, 255, 0.1) !important;
+      color: #ffffff !important;
+    }
+
+    .nav-menu-scroll {
+      overflow-y: auto;
+      flex: 1;
+      padding-right: 2px;
+    }
+
+    .nav-section-title {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: #6b7280;
+      letter-spacing: 1px;
+      margin: 16px 0 6px 10px;
+      text-transform: uppercase;
+    }
+
+    .nav-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 8px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      color: #9da3ae;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: all 0.2s ease;
+      border-left: 3px solid transparent;
+      box-sizing: border-box;
+      width: 100%;
+    }
+
+    .nav-link i {
+      font-size: 1rem;
+      width: 20px;
+      text-align: center;
+      color: #6b7280;
+      transition: color 0.2s ease;
+    }
+
+    .nav-link:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: #ffffff;
+    }
+
+    .nav-link:hover i {
+      color: #5fc319;
+    }
+
+    .nav-link.active {
+      background: rgba(95, 195, 25, 0.12);
+      color: #8fe04e;
+      font-weight: 600;
+      border-left-color: #5fc319;
+    }
+
+    .nav-link.active i {
+      color: #5fc319;
+    }
+
+    /* User Menu Card */
+    .user-menu {
+      position: relative;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 12px;
+      margin-top: 8px;
+    }
+
+    .user-profile-btn {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 10px !important;
+      padding: 8px 10px !important;
+      border-radius: 9px !important;
+      background: rgba(255, 255, 255, 0.04) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+
+    .user-avatar {
+      width: 32px !important;
+      height: 32px !important;
+      min-width: 32px !important;
+      min-height: 32px !important;
+      border-radius: 8px !important;
+      background: linear-gradient(135deg, #5fc319 0%, #00bfff 100%) !important;
+      color: #ffffff !important;
+      font-weight: 700 !important;
+      font-size: 0.88rem !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      box-shadow: 0 0 10px rgba(95, 195, 25, 0.2) !important;
+      flex-shrink: 0 !important;
+    }
+
+    .user-info {
+      flex: 1 !important;
+      min-width: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      overflow: hidden !important;
+    }
+
+    .user-name {
+      display: block !important;
+      font-weight: 600 !important;
+      font-size: 0.85rem !important;
+      color: #ffffff !important;
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+    }
+
+    .user-status {
+      display: flex !important;
+      align-items: center !important;
+      gap: 5px !important;
+      font-size: 0.7rem !important;
+      color: #9da3ae !important;
+    }
+
+    .status-dot {
+      width: 6px !important;
+      height: 6px !important;
+      border-radius: 50% !important;
+      background: #2ecc71 !important;
+      box-shadow: 0 0 6px #2ecc71 !important;
+    }
+
+    .user-logout-btn {
+      background: rgba(239, 68, 68, 0.12) !important;
+      border: 1px solid rgba(239, 68, 68, 0.3) !important;
+      color: #f87171 !important;
+      width: 28px !important;
+      height: 28px !important;
+      min-width: 28px !important;
+      min-height: 28px !important;
+      border-radius: 6px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      cursor: pointer !important;
+      font-size: 0.8rem !important;
+      transition: all 0.2s ease !important;
+      flex-shrink: 0 !important;
+      margin-left: auto !important;
+      padding: 0 !important;
+    }
+
+    .user-logout-btn:hover {
+      background: #ef4444 !important;
+      border-color: #ef4444 !important;
+      color: #ffffff !important;
+      transform: scale(1.05) !important;
+    }
+  </style>
+  {% block styles %}{% endblock %}
 </head>
 <body>
   {% include 'components/modal.html' %}
-  <!-- Sidebar unificado -->
+  <!-- Sidebar unificado moderno -->
   <nav id="sidebar">
     <div class="float-top">
-      <div class="sidebar-controls">
-        <span class="logo">FOCUS-PA</span>
-        <button class="hide-sidebar" id="hide-sidebar">
-          <i class="fa fa-chevron-left"></i>
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <div class="brand-icon">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">FOCUS-PA</span>
+            <span class="brand-sub">SOC PLATFORM</span>
+          </div>
+        </div>
+        <button class="hide-sidebar" id="hide-sidebar" title="Colapsar menu">
+          <i class="fa-solid fa-chevron-left"></i>
         </button>
-
       </div>
-  
-      <!-- Navbar principal dentro do sidebar -->
-      <div>
-        <ul class="conversations">
+
+      <div class="nav-menu-scroll">
+        <div class="nav-section-title">MONITORIZAÇÃO</div>
+        <ul class="nav-list">
           <li>
-            <button class="conversation-button" onclick="location.href='/'"><i class="fa-solid fa-chart-line"></i>
-              Dashboard</button>
+            <a href="/" class="nav-link {% if request.path == '/' or request.endpoint == 'main.dashboard' %}active{% endif %}">
+              <i class="fa-solid fa-chart-line"></i>
+              <span>Dashboard</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/anomalies/'"><i
-                class="fa-solid fa-exclamation-triangle"></i> Anomalias</button>
+            <a href="/anomalies/" class="nav-link {% if request.path.startswith('/anomalies') %}active{% endif %}">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>Anomalias</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/investigations'"><i
-                class="fa-solid fa-magnifying-glass"></i> Investigações</button>
+            <a href="/investigations" class="nav-link {% if request.path.startswith('/investigations') %}active{% endif %}">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <span>Investigações</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/policies/'"><i
-                class="fa-solid fa-file-contract"></i> Políticas</button>
+            <a href="/logs-view" class="nav-link {% if request.path.startswith('/logs') or request.path.startswith('/search') %}active{% endif %}">
+              <i class="fa-solid fa-list-ul"></i>
+              <span>Logs (Sysmon)</span>
+            </a>
+          </li>
+        </ul>
+
+        <div class="nav-section-title">GOVERNAÇÃO</div>
+        <ul class="nav-list">
+          <li>
+            <a href="/policies/" class="nav-link {% if request.path == '/policies/' or request.path == '/policies' %}active{% endif %}">
+              <i class="fa-solid fa-file-contract"></i>
+              <span>Políticas</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/access-control'"><i
-                class="fa-solid fa-user-lock"></i> Controlo de Acesso</button>
+            <a href="/security_policy/page" class="nav-link {% if request.path.startswith('/security_policy') %}active{% endif %}">
+              <i class="fa-solid fa-file-shield"></i>
+              <span>Políticas Forenses</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/compliance'"><i
-                class="fa-solid fa-check-circle"></i> Conformidade</button>
-          </li>
-          <li class="nav-item">
-            <button class="conversation-button" onclick="location.href='/logs-view'">
-              <i class="fa fa-list"></i>Logs
-            </button>
+            <a href="/access-control" class="nav-link {% if request.path.startswith('/access-control') %}active{% endif %}">
+              <i class="fa-solid fa-user-shield"></i>
+              <span>Controlo de Acesso</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/chat'"><i class="fa-solid fa-comments"></i>
-              Chat</button>
+            <a href="/compliance" class="nav-link {% if request.path.startswith('/compliance') %}active{% endif %}">
+              <i class="fa-solid fa-circle-check"></i>
+              <span>Conformidade</span>
+            </a>
           </li>
           <li>
-            <button class="conversation-button" onclick="location.href='/settings/'"><i class="fa-solid fa-gear"></i>
-              Configurações</button>
+            <a href="/users/" class="nav-link {% if request.path.startswith('/users') %}active{% endif %}">
+              <i class="fa-solid fa-users-gear"></i>
+              <span>Gestão de Utilizadores</span>
+            </a>
+          </li>
+        </ul>
+
+        <div class="nav-section-title">SISTEMA & IA</div>
+        <ul class="nav-list">
+          <li>
+            <a href="/chat" class="nav-link {% if request.path.startswith('/chat') %}active{% endif %}">
+              <i class="fa-solid fa-robot"></i>
+              <span>Chat (RAG AI)</span>
+            </a>
+          </li>
+          <li>
+            <a href="/settings/" class="nav-link {% if request.path.startswith('/settings') %}active{% endif %}">
+              <i class="fa-solid fa-gear"></i>
+              <span>Configurações</span>
+            </a>
           </li>
         </ul>
       </div>
     </div>
 
+    <!-- Perfil de Utilizador em Rodapé com Botão de Logout Direto -->
     <div class="user-menu">
-      <button>
-        <i class="user-icon">
-          {%- if current_user.is_authenticated -%}
+      <div class="user-profile-btn" style="cursor:default;">
+        <div class="user-avatar">
+          {%- if current_user.is_authenticated and current_user.username -%}
           {{ current_user.username[0]|upper }}
           {%- else -%}
           U
           {%- endif -%}
-        </i>
-        {%- if current_user.is_authenticated -%}
-        {{ current_user.username }}
-        {%- else -%}
-        Convidado
-        {%- endif -%}
-        <i class="fa fa-ellipsis dots"></i>
-      </button>
-      <ul>
-        <li>
-            <button onclick="location.href='/security_policy/page'">
-              Políticas de Segurança
-            </button>
-          </li>
-        <li><button onclick="location.href='/logout'">Sair</button></li>
-      </ul>
+        </div>
+        <div class="user-info">
+          <span class="user-name">
+            {%- if current_user.is_authenticated -%}
+            {{ current_user.username }}
+            {%- else -%}
+            Convidado
+            {%- endif -%}
+          </span>
+          <span class="user-status"><span class="status-dot"></span> Online</span>
+        </div>
+        <button type="button" class="user-logout-btn" onclick="confirmLogout()" title="Terminar Sessão">
+          <i class="fa-solid fa-right-from-bracket"></i>
+        </button>
+      </div>
     </div>
   </nav>
 
@@ -120,31 +425,76 @@
   <!-- Toastify Flash messages -->
   <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
   <script>
-    // Helper to show a toast in a consistent style
+    // Helper to show a toast in a modern, dark glassmorphic SOC style
     function showFlashToast(category, message) {
       const c = (category || '').toString().toLowerCase();
-      let bg;
+      let iconClass, iconColor, borderColor, glowColor;
+      
       switch (c) {
         case 'erro':
         case 'error':
-          bg = "#e74c3c"; break;
+          iconClass = 'fa-solid fa-circle-xmark';
+          iconColor = '#ff6b6b';
+          borderColor = 'rgba(255, 107, 107, 0.4)';
+          glowColor = 'rgba(255, 107, 107, 0.15)';
+          break;
         case 'sucesso':
         case 'success':
-          bg = "#2ecc71"; break;
+          iconClass = 'fa-solid fa-circle-check';
+          iconColor = '#5fc319';
+          borderColor = 'rgba(95, 195, 25, 0.4)';
+          glowColor = 'rgba(95, 195, 25, 0.15)';
+          break;
         case 'aviso':
         case 'warning':
-          bg = "#f39c12"; break;
+          iconClass = 'fa-solid fa-triangle-exclamation';
+          iconColor = '#ffce54';
+          borderColor = 'rgba(255, 206, 84, 0.4)';
+          glowColor = 'rgba(255, 206, 84, 0.15)';
+          break;
         default:
-          bg = "#3498db";
+          iconClass = 'fa-solid fa-circle-info';
+          iconColor = '#00bfff';
+          borderColor = 'rgba(0, 191, 255, 0.4)';
+          glowColor = 'rgba(0, 191, 255, 0.15)';
       }
+
+      const node = document.createElement('div');
+      node.style.display = 'flex';
+      node.style.alignItems = 'center';
+      node.style.gap = '12px';
+
+      const icon = document.createElement('i');
+      icon.className = iconClass;
+      icon.style.color = iconColor;
+      icon.style.fontSize = '1.15rem';
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = message;
+
+      node.appendChild(icon);
+      node.appendChild(textSpan);
+
       Toastify({
-        text: message,
-        duration: 5000,
+        node: node,
+        duration: 4500,
         gravity: "top",
         position: "right",
-        style: { fontSize: "25px", padding: "20px 30px", fontFamily: "Tahoma" },
-        backgroundColor: bg,
-        stopOnFocus: true
+        close: false,
+        stopOnFocus: true,
+        style: {
+          background: "rgba(17, 24, 39, 0.94)",
+          backdropFilter: "blur(12px)",
+          border: `1px solid ${borderColor}`,
+          boxShadow: `0 10px 30px rgba(0, 0, 0, 0.4), 0 0 15px ${glowColor}`,
+          borderRadius: "10px",
+          color: "#e0e0e0",
+          fontSize: "0.92rem",
+          fontWeight: "500",
+          padding: "12px 18px",
+          fontFamily: "system-ui, -apple-system, sans-serif",
+          maxWidth: "420px"
+        }
       }).showToast();
     }
 
@@ -212,49 +562,76 @@
         return res;
       }
     })();
+
+    // Global Logout Confirmation Modal
+    function confirmLogout() {
+      showModal({
+        title: '<i class="fa-solid fa-right-from-bracket" style="color:#ff6b6b;"></i> Confirmar Termo de Sessão',
+        body: '<p style="color:#e0e0e0; font-size:0.9rem;">Tem a certeza que pretende terminar a sua sessão na plataforma SOC FOCUS-PA?</p>',
+        actions: [
+          {
+            label: 'Terminar Sessão',
+            onClick: () => { window.location.href = '/logout'; }
+          },
+          { label: 'Cancelar', onClick: () => {} }
+        ]
+      });
+    }
   </script>
   <script src="/static/js/script.js"></script>
-  <script>
-    document.getElementById('login-form').addEventListener('submit', function () {
-      var user = document.querySelector('input[name="username"]').value;
-      localStorage.setItem('username', user);
-    });
-  </script>
-  <script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const storedUser = localStorage.getItem('username');
-    if (storedUser) {
-      const icon = document.querySelector('.user-icon');
-      const btn  = icon.closest('button');
-      // Atualiza a letra no ícone
-      icon.textContent = storedUser.charAt(0).toUpperCase();
-      // Atualiza o texto junto ao ícone
-      btn.childNodes[2].nodeValue = ' ' + storedUser;
-    }
-  });
-</script>
+
 <script>
-  function showModal({ title = '', body = '', actions = [], hideAct = true }) {
+  function showModal({ title = '', body = '', actions = [], hideAct = true, size = 'default' }) {
+    const modalEl = document.getElementById('generic-modal');
+    const containerEl = modalEl ? modalEl.querySelector('.modal-container') : null;
+
     document.getElementById('modal-title').innerHTML = title;
     document.getElementById('modal-body').innerHTML  = body;
+
+    if (containerEl) {
+      if (size === 'large') containerEl.style.maxWidth = '780px';
+      else if (size === 'xlarge') containerEl.style.maxWidth = '920px';
+      else containerEl.style.maxWidth = '640px';
+    }
+
     const actionsContainer = document.getElementById('modal-actions');
     actionsContainer.innerHTML = '';
     actions.forEach(action => {
       const btn = document.createElement('button');
-      btn.className = 'btn';
+      const labelLower = (action.label || '').toLowerCase();
+      let btnClass = action.class;
+      if (!btnClass) {
+        if (labelLower.includes('cancelar') || labelLower.includes('fechar') || labelLower.includes('voltar') || labelLower.includes('não')) {
+          btnClass = 'ghost';
+        } else if (labelLower.includes('eliminar') || labelLower.includes('apagar') || labelLower.includes('rejeitar')) {
+          btnClass = 'danger';
+        } else {
+          btnClass = 'primary';
+        }
+      }
+      btn.className = 'table-button ' + btnClass;
       btn.textContent = action.label;
       if (hideAct) btn.onclick = () => { action.onClick(); hideModal(); };
       else btn.onclick = () => { action.onClick(); };
       actionsContainer.appendChild(btn);
     });
-    document.getElementById('generic-modal').style.display = 'flex';
-    // Fechar no ESC ou ao clicar fora
+
+    if (modalEl) {
+      modalEl.classList.remove('modal-closing');
+      modalEl.style.display = 'flex';
+    }
     document.addEventListener('keydown', escListener);
   }
 
   function hideModal() {
-    document.getElementById('generic-modal').style.display = 'none';
-    document.removeEventListener('keydown', escListener);
+    const modalEl = document.getElementById('generic-modal');
+    if (!modalEl || modalEl.style.display === 'none') return;
+    modalEl.classList.add('modal-closing');
+    setTimeout(() => {
+      modalEl.style.display = 'none';
+      modalEl.classList.remove('modal-closing');
+      document.removeEventListener('keydown', escListener);
+    }, 180);
   }
 
   function escListener(e) {
@@ -262,11 +639,15 @@
   }
 
   // Fechar ao clicar no X
-  document.getElementById('modal-close').addEventListener('click', hideModal);
+  const closeBtn = document.getElementById('modal-close');
+  if (closeBtn) closeBtn.addEventListener('click', hideModal);
   // Fechar ao clicar fora da caixa
-  document.getElementById('generic-modal').addEventListener('click', e => {
-    if (e.target.id === 'generic-modal') hideModal();
-  });
+  const genericModal = document.getElementById('generic-modal');
+  if (genericModal) {
+    genericModal.addEventListener('click', e => {
+      if (e.target.id === 'generic-modal') hideModal();
+    });
+  }
 </script>
 
   {% block scripts %}

@@ -1,90 +1,405 @@
 {% extends 'layout.html' %}
-{% block title %}Chat com LLM (RAG){% endblock %}
-{% block content %}
-<div class="chat-container">
-  <div class="view new-chat-view"></div>
+{% block title %}Assistente Virtual de Segurança (RAG AI) — Focuspa{% endblock %}
 
-  <div class="view conversation-view">
-    <div id="chat-box">
-      <div id="chat-placeholder" class="chat-placeholder">
-        Escreve uma pergunta para começar. O bot irá responder com base nas informações disponíveis nos logs e
-        políticas.
+{% block styles %}
+<style>
+  .chat-page-wrapper {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 15px);
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+    gap: 0.8rem;
+    box-sizing: border-box;
+  }
+
+  .chat-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+  }
+
+  .chat-model-badge {
+    background: rgba(0, 191, 255, 0.12);
+    color: #00bfff;
+    border: 1px solid rgba(0, 191, 255, 0.3);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chat-card {
+    flex: 1;
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  }
+
+  .chat-messages {
+    flex: 1;
+    padding: 1.4rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
+
+  .chat-welcome {
+    text-align: center;
+    margin: auto 0;
+    padding: 2rem 1rem;
+    max-width: 600px;
+    align-self: center;
+  }
+
+  .chat-welcome i {
+    font-size: 2.8rem;
+    color: var(--color-gpt3, #5fc319);
+    margin-bottom: 1rem;
+  }
+
+  .suggestions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0.8rem;
+    margin-top: 1.5rem;
+  }
+
+  .suggestion-chip {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.1));
+    border-radius: 8px;
+    padding: 0.8rem 1rem;
+    color: var(--color-text, #e0e0e0);
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s ease;
+  }
+
+  .suggestion-chip:hover {
+    background: rgba(95, 195, 25, 0.12);
+    border-color: #5fc319;
+    transform: translateY(-2px);
+  }
+
+  .message-row {
+    display: flex;
+    gap: 0.9rem;
+    max-width: 85%;
+  }
+
+  .message-row.user {
+    align-self: flex-end;
+    flex-direction: row-reverse;
+  }
+
+  .message-row.assistant {
+    align-self: flex-start;
+  }
+
+  .avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+  }
+
+  .avatar.user {
+    background: rgba(179, 136, 255, 0.2);
+    color: #b388ff;
+    border: 1px solid rgba(179, 136, 255, 0.4);
+  }
+
+  .avatar.assistant {
+    background: rgba(95, 195, 25, 0.2);
+    color: #8fe04e;
+    border: 1px solid rgba(95, 195, 25, 0.4);
+  }
+
+  .bubble {
+    background: #111827;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 0.8rem 1.1rem;
+    color: var(--color-text, #e0e0e0);
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  .message-row.user .bubble {
+    background: rgba(95, 195, 25, 0.12);
+    border-color: rgba(95, 195, 25, 0.3);
+    border-top-right-radius: 2px;
+  }
+
+  .message-row.assistant .bubble {
+    border-top-left-radius: 2px;
+  }
+
+  .chat-input-area {
+    padding: 1rem 1.2rem;
+    background: rgba(0, 0, 0, 0.25);
+    border-top: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    display: flex;
+    gap: 0.8rem;
+  }
+
+  .chat-input {
+    flex: 1;
+    background: #111827;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.12));
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--color-text, #e0e0e0);
+    font-size: 0.95rem;
+  }
+
+  .chat-input:focus {
+    border-color: var(--color-gpt3, #5fc319);
+    outline: none;
+  }
+
+  /* Animação dos 3 Pontos de Carregamento (Bouncing Dots) */
+  .typing-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 6px;
+  }
+
+  .message-model-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #00bfff;
+    background: rgba(0, 191, 255, 0.1);
+    border: 1px solid rgba(0, 191, 255, 0.25);
+    border-radius: 4px;
+    padding: 2px 7px;
+    margin-top: 8px;
+  }
+
+  .typing-dots span {
+    width: 7px;
+    height: 7px;
+    background: #5fc319;
+    border-radius: 50%;
+    display: inline-block;
+    animation: typingBounce 1.4s infinite ease-in-out both;
+  }
+
+  .typing-dots span:nth-child(1) {
+    animation-delay: -0.32s;
+  }
+
+  .typing-dots span:nth-child(2) {
+    animation-delay: -0.16s;
+  }
+
+  @keyframes typingBounce {
+    0%, 80%, 100% {
+      transform: scale(0);
+      opacity: 0.3;
+    }
+    40% {
+      transform: translateY(-6px) scale(1);
+      opacity: 1;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container page-fade chat-page-wrapper">
+
+  <div class="chat-header-bar">
+    <div>
+      <h1 style="font-size:1.4rem; margin:0;"><i class="fa-solid fa-robot" style="color:var(--color-gpt3, #5fc319);"></i> Assistente Virtual SOC (RAG AI)</h1>
+      <p class="page-sub" style="margin:0.2rem 0 0 0;">Assistente conversacional alimentado pelos logs do Sysmon e políticas de segurança.</p>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button type="button" class="table-button ghost" onclick="clearChat()" title="Limpar histórico da conversa">
+        <i class="fa-solid fa-trash-can"></i> Limpar Conversa
+      </button>
+      <div class="chat-model-badge">
+        <i class="fa-solid fa-microchip"></i> Modelo RAG: Active
       </div>
     </div>
   </div>
-  <div id="message-form">
-    <form id="form" class="message-wrapper">
-      <input id="message" type="text" placeholder="Escreve a tua pergunta..." required>
-      <button class="send-button" type="submit" id="send-btn">
+
+  <div class="chat-card">
+    <div id="chat-messages" class="chat-messages">
+      <div id="chat-welcome" class="chat-welcome">
+        <i class="fa-solid fa-robot" style="color:var(--color-gpt3, #5fc319);"></i>
+        <h3 style="margin:0 0 0.5rem 0; color:var(--color-text);">Como posso ajudar na investigação de segurança?</h3>
+        <p class="muted" style="font-size:0.88rem;">Faça perguntas sobre anomalias registadas, normas internas de conformidade ou padrões de telemetria Sysmon.</p>
+
+        <div class="suggestions-grid">
+          <button type="button" class="suggestion-chip" onclick="askSuggestion('Quais são as anomalias críticas mais recentes?')">
+            <i class="fa-solid fa-triangle-exclamation" style="color:#ff6b6b;"></i> Quais são as anomalias críticas mais recentes?
+          </button>
+          <button type="button" class="suggestion-chip" onclick="askSuggestion('Resume as políticas de acesso remoto e movimento lateral')">
+            <i class="fa-solid fa-file-contract" style="color:#00bfff;"></i> Resume as políticas de acesso remoto e movimento lateral
+          </button>
+          <button type="button" class="suggestion-chip" onclick="askSuggestion('Houve tentativas de injeção de código ou RemoteThread?')">
+            <i class="fa-solid fa-bug" style="color:#ffce54;"></i> Houve tentativas de injeção de código ou RemoteThread?
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <form id="form" class="chat-input-area">
+      <input id="message" type="text" class="chat-input" placeholder="Escreva a sua dúvida de segurança..." autocomplete="off" required>
+      <button class="table-button primary" type="submit" id="send-btn" style="padding:0 20px;">
         <i class="fa fa-paper-plane"></i>
       </button>
     </form>
   </div>
+
 </div>
 
-<!-- Markdown parser -->
+<!-- Markdown parser e sanitização -->
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<!-- Sanitização contra XSS -->
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
-<!-- (Opcional) highlight.js para blocos de código -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/default.min.css">
 <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
 
 <script>
-  const form     = document.getElementById('form');
-  const input    = document.getElementById('message');
-  const chatBox  = document.getElementById('chat-box');
-  const sendBtn  = document.getElementById('send-btn');
+  const form = document.getElementById('form');
+  const input = document.getElementById('message');
+  const chatMessages = document.getElementById('chat-messages');
+  const sendBtn = document.getElementById('send-btn');
+  let isStreaming = false;
+  let controller = null;
+  const history = [];
 
-  let controller   = null;
-  let isStreaming  = false;
-  const history    = []; // [{role:'user'|'assistant'|'system', content:'...'}]
+  const RAG_MODEL_NAME = "{{ rag_model|default('gemma2:9b') }}";
+  const MODEL_TAG_HTML = `<div class="message-model-tag"><i class="fa-solid fa-microchip"></i> ${RAG_MODEL_NAME}</div>`;
 
-  function addMessage(text, sender) {
-    const placeholder = document.getElementById('chat-placeholder');
-    if (placeholder && placeholder.style.display !== 'none') placeholder.style.display = 'none';
+  const STORAGE_KEY = 'focuspa_chat_history_v1';
+  const MAX_AGE_MS = 4 * 60 * 60 * 1000; // 4 Horas de validade (TTL)
 
-    const msg = document.createElement('div');
-    msg.className = sender + ' message';
+  function saveChatToStorage() {
+    try {
+      const validMessages = history.filter(m => m.content && !m.isError);
+      if (validMessages.length === 0) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        timestamp: Date.now(),
+        messages: validMessages
+      }));
+    } catch (e) {
+      console.warn('[CHAT] Erro ao guardar em sessionStorage:', e);
+    }
+  }
 
-    const identityHtml = `
-      <div class="identity">
-        <i class="${sender === 'user' ? 'user-icon' : 'gpt user-icon'}">
-          ${sender === 'user' ? '{{ current_user.username[0]|upper }}' : 'IA'}
-        </i>
-      </div>`;
+  function loadChatFromStorage() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (!data || !data.messages || !Array.isArray(data.messages)) return;
 
-    const content = document.createElement('div');
-    content.className = 'content';
+      // Se o histórico expirou (TTL de 4h), remove da sessão
+      if (Date.now() - (data.timestamp || 0) > MAX_AGE_MS) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
+
+      data.messages.forEach(m => {
+        if (!m.content) return;
+        const msgRow = addMessage(m.content, m.role === 'user' ? 'user' : 'assistant', false);
+        if (m.role === 'assistant') {
+          const rendered = marked.parse(m.content || '');
+          const bubble = msgRow.querySelector('.bubble');
+          if (bubble) bubble.innerHTML = DOMPurify.sanitize(rendered) + MODEL_TAG_HTML;
+        }
+        history.push({ role: m.role, content: m.content });
+      });
+
+      if (window.hljs) hljs.highlightAll();
+    } catch (e) {
+      console.warn('[CHAT] Erro ao carregar de sessionStorage:', e);
+    }
+  }
+
+  function clearChat() {
+    sessionStorage.removeItem(STORAGE_KEY);
+    history.length = 0;
+    document.querySelectorAll('.message-row').forEach(el => el.remove());
+    const welcome = document.getElementById('chat-welcome');
+    if (welcome) welcome.style.display = 'block';
+  }
+
+  function askSuggestion(text) {
+    input.value = text;
+    handleSendMessage();
+  }
+
+  function addMessage(text, sender, showLoadingDots = false) {
+    const welcome = document.getElementById('chat-welcome');
+    if (welcome) welcome.style.display = 'none';
+
+    const row = document.createElement('div');
+    row.className = `message-row ${sender}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = `avatar ${sender}`;
+    avatar.innerHTML = sender === 'user' ? "{% if current_user.is_authenticated and current_user.username %}{{ current_user.username[0]|upper }}{% else %}U{% endif %}" : '<i class="fa-solid fa-robot"></i>';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
 
     if (sender === 'assistant') {
-      const pre = document.createElement('pre');
-      pre.className = 'streaming';
-      pre.style.whiteSpace = 'pre-wrap';
-      pre.style.margin = 0;
-      pre.textContent = text || '';
-      content.appendChild(pre);
+      if (showLoadingDots) {
+        bubble.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div>';
+      } else {
+        const pre = document.createElement('pre');
+        pre.className = 'streaming';
+        pre.style.whiteSpace = 'pre-wrap';
+        pre.style.margin = '0';
+        pre.textContent = text || '';
+        bubble.appendChild(pre);
+      }
     } else {
-      // user msg -> sanitiza e permite quebras de linha
-      const safeUser = DOMPurify.sanitize(text).replace(/\n/g, '<br>');
-      content.innerHTML = safeUser;
+      bubble.innerHTML = DOMPurify.sanitize(text).replace(/\n/g, '<br>');
     }
 
-    msg.innerHTML = identityHtml;
-    msg.appendChild(content);
-    chatBox.appendChild(msg);
-    chatBox.scrollTop = chatBox.scrollHeight;
-    return msg;
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    chatMessages.appendChild(row);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return row;
   }
 
   function updateSendButton() {
     if (isStreaming) {
       sendBtn.innerHTML = '<i class="fa fa-stop"></i>';
-      sendBtn.classList.add('cancel-mode');
+      sendBtn.className = 'table-button warn';
       sendBtn.type = 'button';
     } else {
       sendBtn.innerHTML = '<i class="fa fa-paper-plane"></i>';
-      sendBtn.classList.remove('cancel-mode');
+      sendBtn.className = 'table-button primary';
       sendBtn.type = 'submit';
     }
   }
@@ -93,118 +408,104 @@
     if (controller) {
       controller.abort();
       controller = null;
-      console.log('[INFO] Pedido cancelado pelo utilizador.');
     }
     isStreaming = false;
     updateSendButton();
   }
 
-  async function streamAnswer(question, targetMsgEl) {
+  async function streamAnswer(question, targetRowEl) {
     controller = new AbortController();
-    const signal = controller.signal;
     isStreaming = true;
     updateSendButton();
 
-    const payload = {
-      question,
-      messages: history  // envia histórico do browser
-    };
-
-    const response = await fetch('/rag', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal
-    });
-
-    if (!response.ok) {
-      let errText = '[Erro ao contactar o servidor]';
-      try {
-        const data = await response.json();
-        errText = data?.error ? `[${data.error}]` : errText;
-      } catch (e) {
-        if (response.status === 401) errText = '[Não autenticado. Por favor inicia sessão.]';
-      }
-      const content = targetMsgEl.querySelector('.content');
-      content.textContent = errText;
-      isStreaming = false;
-      updateSendButton();
-      return;
-    }
-
-    const reader  = response.body.getReader();
-    const decoder = new TextDecoder();
-    let accum     = '';
-    const pre     = targetMsgEl.querySelector('pre.streaming');
+    const bubble = targetRowEl.querySelector('.bubble');
 
     try {
+      const response = await fetch('/rag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, messages: history }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        bubble.innerHTML = '<div style="color:#ff6b6b;"><i class="fa-solid fa-circle-exclamation"></i> <strong>Erro de comunicação com o serviço RAG.</strong><br><small class="muted" style="color:#9da3ae;">Verifique se o Ollama está em execução e se o modelo configurado na página de Configurações está instalado.</small></div>';
+        isStreaming = false;
+        updateSendButton();
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let accum = '';
+      let hasStartedText = false;
+      let preElement = null;
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         const chunk = decoder.decode(value, { stream: true });
         accum += chunk;
-        if (pre) {
-          pre.textContent = accum;
-          chatBox.scrollTop = chatBox.scrollHeight;
+
+        if (!hasStartedText && accum.trim().length > 0) {
+          hasStartedText = true;
+          bubble.innerHTML = '';
+          preElement = document.createElement('pre');
+          preElement.className = 'streaming';
+          preElement.style.whiteSpace = 'pre-wrap';
+          preElement.style.margin = '0';
+          bubble.appendChild(preElement);
+        }
+
+        if (preElement) {
+          preElement.textContent = accum;
+          chatMessages.scrollTop = chatMessages.scrollHeight;
         }
       }
+
+      if (accum.trim().length > 0) {
+        const rendered = marked.parse(accum || '');
+        bubble.innerHTML = DOMPurify.sanitize(rendered) + MODEL_TAG_HTML;
+        if (window.hljs) hljs.highlightAll();
+        history.push({ role: 'assistant', content: accum });
+        saveChatToStorage();
+      } else {
+        bubble.innerHTML = '<div style="color:#ffce54;"><i class="fa-solid fa-triangle-exclamation"></i> O serviço RAG não devolveu resposta.</div>';
+      }
+
     } catch (err) {
-      console.log('[INFO] Stream cancelada/interrompida:', err);
+      if (err.name !== 'AbortError') {
+        bubble.innerHTML = '<div style="color:#ff6b6b;"><i class="fa-solid fa-circle-exclamation"></i> Erro de ligação com o serviço RAG.</div>';
+      }
     }
-
-    // Render final (Markdown -> HTML)
-    const rendered = marked.parse(accum || '');
-    const safeHtml = DOMPurify.sanitize(rendered);
-    const content  = targetMsgEl.querySelector('.content');
-    content.innerHTML = safeHtml;
-    if (window.hljs) hljs.highlightAll();
-    chatBox.scrollTop = chatBox.scrollHeight;
-
-    // guarda a resposta completa no histórico
-    history.push({ role: 'assistant', content: accum });
 
     isStreaming = false;
     updateSendButton();
   }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
+  async function handleSendMessage() {
     if (isStreaming) {
       cancelAnswer();
       return;
     }
-
     const question = input.value.trim();
     if (!question) return;
 
-    // UI + histórico (user)
     addMessage(question, 'user');
     history.push({ role: 'user', content: question });
+    saveChatToStorage();
 
-    // placeholder assistant
-    const assistantMsg = addMessage('', 'assistant');
-
+    const assistantRow = addMessage('', 'assistant', true);
     input.value = '';
-    await streamAnswer(question, assistantMsg);
-  });
-</script>
+    await streamAnswer(question, assistantRow);
+  }
 
-<style>
-  .chat-container {
-    justify-content: space-between;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-  p { margin: 0 0 1em 0; padding-top: 5px; }
-  .send-button.cancel-mode {
-    background-color: #f44336;
-    color: white;
-  }
-  .send-button.cancel-mode:hover {
-    background-color: #d32f2f;
-  }
-  .send-button:disabled { opacity: 0.5; cursor: not-allowed; }
-</style>
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await handleSendMessage();
+  });
+
+  // Carrega histórico persistido na sessão ao inicializar a página
+  document.addEventListener('DOMContentLoaded', loadChatFromStorage);
+</script>
 {% endblock %}

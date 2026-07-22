@@ -94,17 +94,17 @@ def save_signatures():
         accepted = data['accepted']
         rejected = data['rejected']
 
-        # Update ChromaDB: set es_query and reasoning to "" for rejected chunks
-        col = chroma.get_or_create_collection("policies")
-        for chunk_id in rejected:
-            try:
-                # Update only the rejected chunk's metadata
-                col.update(
-                    ids=[chunk_id],
-                    metadatas=[{"es_query": "", "reasoning": ""}]
-                )
-            except Exception as e:
-                print(f"[ERROR] [save_signatures] Failed to clear metadata for {chunk_id}: {e}")
+        chroma = get_chroma_client()
+        if chroma:
+            col = chroma.get_or_create_collection("policies")
+            for chunk_id in rejected:
+                try:
+                    col.update(
+                        ids=[chunk_id],
+                        metadatas=[{"es_query": "", "reasoning": ""}]
+                    )
+                except Exception as e:
+                    print(f"[ERROR] [save_signatures] Failed to clear metadata for {chunk_id}: {e}")
 
         return jsonify({'accepted': accepted}), 200
 
@@ -113,6 +113,9 @@ def review_extracted_signs(ids: list[str]):
     """ Prepara o HTML para rever as assinaturas (queries ES dos eventos que não respeitam a politica correspondente) extraídas automáticamente pelo LLM.
     Também prepara as razões (reasoning) para cada query. """
 
+    chroma = get_chroma_client()
+    if not chroma:
+        return redirect(url_for('policy.list_policies'))
     col = chroma.get_or_create_collection("policies")
     res = col.get(ids=ids, include=["documents", "metadatas"])
 
@@ -142,27 +145,23 @@ def policy_new():
     if request.method == 'POST':
         file = request.files.get('file')
         name = request.form.get('name')
+        raw_text = request.form.get('content', '').strip()
 
-        if not file or not name or file.filename is None:
-            flash("Nome e ficheiro são obrigatórios.", 'Erro')
+        if not name:
+            flash("O nome da política é obrigatório.", 'Erro')
             return redirect(request.url)
 
-        filename = secure_filename(file.filename)
-        filepath = os.path.join(UPLOAD_FOLDER, filename)
-        file.save(filepath)
+        content = ""
+        base_meta = {}
 
-        try:
-            # Extrai texto do ficheiro
-            content = extract_text_from_file(filepath)
-
-            if not content or not content.strip():
+        if file and file.filename:
+            filename = secure_filename(file.filename)
+            filepath = os.path.join(UPLOAD_FOLDER, filename)
+            file.save(filepath)
+            content = extract_text_from_file(filepath) or ""
+            if not content.strip():
                 flash("O ficheiro não contém texto extraível.", "Erro")
                 return redirect(request.url)
-
-            # Normalizar whitespace antes de chunking (melhora embeddings)
-            content = " ".join(content.split())
-
-            # Metadados do ficheiro para guardar na Chroma por chunk
             stat = os.stat(filepath)
             base_meta = {
                 "filename": filename,
@@ -171,18 +170,28 @@ def policy_new():
                 "file_mtime": datetime.utcfromtimestamp(stat.st_mtime).isoformat() + "Z",
                 "mimetype": mimetypes.guess_type(filename)[0] or "application/octet-stream",
             }
+        elif raw_text:
+            content = raw_text
+            base_meta = {
+                "filename": f"{name}.txt",
+                "source": "manual_entry",
+                "created_at": datetime.utcnow().isoformat() + "Z"
+            }
+        else:
+            flash("Selecione um ficheiro ou escreva o texto da política.", 'Erro')
+            return redirect(request.url)
 
-            # Garante que não há duplicados na Chroma (apaga por metadata name=<name>)
-            print(f"[DEBUG] [Chroma] Apagando a política {name}, para garantir que não há duplicados.")
+        try:
+            content = " ".join(content.split())
             delete_policy(name)
-
-            # Adiciona em chunks com metadados e embeddings
             added_ids = add_policy(name=name, content=content, base_meta=base_meta)
+
+            from app.utils.others import log_user_action
+            log_user_action('create_policy', '/policies')
 
             flash('Política criada com sucesso.', 'Sucesso')
             return review_extracted_signs(added_ids)
-            # return render_template('pages/policies_.html')
-        
+
         except Exception as e:
             import traceback
             print(f"Erro ao processar política: {type(e).__name__}: {e}")
@@ -192,6 +201,7 @@ def policy_new():
 
     return render_template('pages/policy_form.html')
 
+
 def policy_edit(policy_id: int):
     policy = Policy.query.get_or_404(policy_id)
     old_name = policy.name
@@ -199,18 +209,19 @@ def policy_edit(policy_id: int):
     if request.method == 'POST':
         new_name = request.form.get('name')
         file = request.files.get('file')
+        raw_text = request.form.get('content', '').strip()
 
-        if file and file.filename:
-            filename = secure_filename(file.filename)
-            filepath = os.path.join(UPLOAD_FOLDER, filename)
-            file.save(filepath)
-            try:
-                content = extract_text_from_file(filepath)
-
-                if not content or not content.strip():
+        try:
+            content = ""
+            base_meta = {}
+            if file and file.filename:
+                filename = secure_filename(file.filename)
+                filepath = os.path.join(UPLOAD_FOLDER, filename)
+                file.save(filepath)
+                content = extract_text_from_file(filepath) or ""
+                if not content.strip():
                     flash("O ficheiro não contém texto extraível.", "Erro")
                     return redirect(request.url)
-
                 stat = os.stat(filepath)
                 base_meta = {
                     "filename": filename,
@@ -219,29 +230,37 @@ def policy_edit(policy_id: int):
                     "file_mtime": datetime.utcfromtimestamp(stat.st_mtime).isoformat() + "Z",
                     "mimetype": mimetypes.guess_type(filename)[0] or "application/octet-stream",
                 }
+            elif raw_text:
+                content = raw_text
+                base_meta = {"filename": f"{new_name}.txt", "source": "manual_entry"}
+            else:
+                content = policy.content
 
-                delete_policy(old_name)
-                add_policy(name=new_name, content=content, base_meta=base_meta)  # type: ignore
-                flash('Política atualizada.', 'Sucesso')
-            except Exception as e:
-                flash(f"Erro ao atualizar política: {e}", 'Erro')
-                return redirect(request.url)
-        else:
-            try:
-                if new_name != old_name:
-                    delete_policy(old_name)
-                    add_policy(name=new_name, content=policy.content) # type: ignore
-                    flash('Política renomeada com sucesso.', 'Sucesso')
-            except Exception as e:
-                flash(f"Erro ao renomear política: {e}", 'Erro')
-                return redirect(request.url)
+            delete_policy(old_name)
+            add_policy(name=new_name, content=content, base_meta=base_meta)
+            
+            from app.utils.others import log_user_action
+            log_user_action('update_policy', f'/policies/{policy_id}')
 
-        return redirect(url_for('policy.list_policies'))
+            flash('Política atualizada com sucesso.', 'Sucesso')
+            return redirect(url_for('policy.list_policies'))
+        except Exception as e:
+            flash(f"Erro ao atualizar política: {e}", 'Erro')
+            return redirect(request.url)
 
     return render_template('pages/policy_form.html', policy=policy)
 
 def delete_policy(name: str) -> int:
     """Remove todos os chunks da política no Chroma e a entrada na BD. Devolve nº de chunks apagados."""
+    chroma = get_chroma_client()
+    if chroma is None:
+        print("[ERROR] ChromaDB não disponível para eliminar política.")
+        policy = Policy.query.filter_by(name=name).first()
+        if policy:
+            db.session.delete(policy)
+            db.session.commit()
+        return 0
+
     col = chroma.get_or_create_collection("policies")
     print(f"[INFO] [Chroma] Deleting policy '{name}' (by metadata)")
 

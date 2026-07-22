@@ -6,8 +6,21 @@ from ..model import Anomaly, Investigation, File, db, Note
 from ..utils.pagination import paginate
 
 def investigation_dropdown():
-    investigations = Investigation.query.filter_by(state='open').all()
-    return jsonify([{'id': i.id, 'title': i.title} for i in investigations])
+    q = request.args.get('q', '').strip()
+    query = Investigation.query.filter_by(state='open')
+    if q:
+        if q.isdigit():
+            query = query.filter((Investigation.id == int(q)) | (Investigation.title.ilike(f'%{q}%')))
+        else:
+            query = query.filter((Investigation.title.ilike(f'%{q}%')) | (Investigation.description.ilike(f'%{q}%')))
+    
+    investigations = query.order_by(Investigation.created_at.desc()).limit(30).all()
+    return jsonify([{
+        'id': i.id,
+        'title': i.title or f"Investigação #{i.id}",
+        'created_at': i.created_at.strftime('%d/%m/%Y %H:%M') if i.created_at else '',
+        'anomalies_count': len(i.anomalies)
+    } for i in investigations])
 
 def start_investigation(anomaly_id):
     # Obter a anomalia
@@ -23,6 +36,8 @@ def start_investigation(anomaly_id):
     
     db.session.add(inv)
     db.session.commit()
+    from app.utils.others import log_user_action
+    log_user_action('start_investigation', f'/investigations/{inv.id}')
     flash("Investigação criada", "Sucesso")
     return jsonify({"message": "Investigação criada", "investigation_id": inv.id}), 201
 
@@ -35,6 +50,8 @@ def complete_investigation(id):
 
     investigation.state = "closed"
     db.session.commit()
+    from app.utils.others import log_user_action
+    log_user_action('complete_investigation', f'/investigations/{id}')
     flash("Investigação concluída com sucesso", "Sucesso")
     return jsonify({"message": "Investigação concluída com sucesso"})
 

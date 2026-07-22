@@ -1,38 +1,249 @@
 {% extends 'layout.html' %}
-{% block title %}Política{% endblock %}
+{% block title %}{% if policy %}Editar{% else %}Nova{% endif %} Política de Segurança — Focuspa{% endblock %}
+
+{% block styles %}
+<style>
+  .policy-form-card {
+    background: var(--color-surface, #1e1e24);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    padding: 1.8rem 2.2rem;
+    max-width: 850px;
+    margin: 0 auto;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+
+  .form-group {
+    margin-bottom: 1.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .form-group label {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--color-text, #e0e0e0);
+  }
+
+  .form-input {
+    width: 100%;
+    padding: 10px 14px;
+    background: #111827;
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.12));
+    border-radius: 8px;
+    color: var(--color-text, #e0e0e0);
+    font-size: 0.95rem;
+    box-sizing: border-box;
+    transition: border-color 0.2s ease;
+  }
+
+  .form-input:focus {
+    border-color: var(--color-gpt3, #5fc319);
+    outline: none;
+  }
+
+  .mode-switch {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .mode-btn {
+    flex: 1;
+    padding: 10px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--color-border1, rgba(255,255,255,0.1));
+    border-radius: 8px;
+    color: var(--color-groupings, #9da3ae);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+  }
+
+  .mode-btn.active {
+    background: rgba(95, 195, 25, 0.15);
+    border-color: #5fc319;
+    color: #8fe04e;
+  }
+
+  .file-dropzone {
+    border: 2px dashed rgba(255, 255, 255, 0.15);
+    border-radius: 10px;
+    padding: 1.8rem;
+    text-align: center;
+    background: rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    transition: border-color 0.2s ease;
+  }
+
+  .file-dropzone:hover {
+    border-color: var(--color-gpt3, #5fc319);
+  }
+
+  .file-dropzone i {
+    font-size: 2rem;
+    color: #00bfff;
+    margin-bottom: 0.6rem;
+  }
+
+  .file-info-badge {
+    display: inline-block;
+    margin-top: 0.8rem;
+    padding: 4px 10px;
+    background: rgba(0, 191, 255, 0.15);
+    color: #00bfff;
+    border-radius: 6px;
+    font-size: 0.82rem;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
-<h2>{% if policy %}Editar{% else %}Nova{% endif %} Política</h2>
-<form method="POST" enctype="multipart/form-data">
-  <div>
-    <label>Nome:</label><br>
-    <input type="text" name="name" value="{{ policy.name if policy else '' }}" required>
+<div class="container page-fade">
+  <div class="page-header" style="margin-bottom: 1.5rem; text-align: center;">
+    <h1><i class="fa-solid fa-file-shield"></i> {% if policy %}Editar{% else %}Nova{% endif %} Política de Segurança</h1>
+    <p class="page-sub">Defina as diretrizes normativas por carregamento de documento ou escrita manual.</p>
   </div>
-  <div>
-    <label>Ficheiro:</label><br>
-    <input type="file" id="fileInput" name="file" accept=".pdf,.txt,.docx" {% if not policy %}required{% endif %}>
-    <div id="fileInfo" style="margin-top:10px;color:#555;"></div>
+
+  <div class="policy-form-card">
+    <form method="POST" enctype="multipart/form-data" id="policyForm">
+      
+      <!-- NOME DA POLÍTICA -->
+      <div class="form-group">
+        <label for="name"><i class="fa-solid fa-tag"></i> Nome da Política</label>
+        <input type="text" id="name" name="name" class="form-input" 
+               placeholder="Ex.: Restrições de Acesso Remoto e Movimento Lateral" 
+               value="{{ policy.name if policy else '' }}" required>
+      </div>
+
+      <!-- SELETOR DE MÉTODO DE ENTRADA -->
+      <div class="form-group">
+        <label><i class="fa-solid fa-sliders"></i> Fonte do Conteúdo Normativo</label>
+        <div class="mode-switch">
+          <button type="button" class="mode-btn active" id="btnModeFile" onclick="setMode('file')">
+            <i class="fa-solid fa-file-arrow-up"></i> Carregar Ficheiro (.txt, .pdf, .docx)
+          </button>
+          <button type="button" class="mode-btn" id="btnModeText" onclick="setMode('text')">
+            <i class="fa-solid fa-pen-to-square"></i> Escrever / Colar Texto Manual
+          </button>
+        </div>
+      </div>
+
+      <!-- OPÇÃO A: CARREGAMENTO DE FICHEIRO -->
+      <div id="sectionFile" class="form-group">
+        <div class="file-dropzone" onclick="document.getElementById('fileInput').click();">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          <div style="font-weight:600; color:var(--color-text);">Clique aqui para selecionar um ficheiro</div>
+          <small class="muted">Suporta documentos PDF, TXT ou Word (DOCX)</small>
+          <input type="file" id="fileInput" name="file" accept=".pdf,.txt,.docx" style="display:none;">
+        </div>
+        <div id="fileInfo" class="file-info-badge" style="display:none;"></div>
+      </div>
+
+      <!-- OPÇÃO B: TEXTO MANUAL -->
+      <div id="sectionText" class="form-group" style="display:none;">
+        <label for="content"><i class="fa-solid fa-align-left"></i> Texto da Política Normativa</label>
+        <textarea id="content" name="content" class="form-input" rows="10" 
+                  placeholder="Escreva ou cole aqui as regras de segurança, normas de privilégios ou requisitos operacionais...">{{ policy.content if policy else '' }}</textarea>
+        <small class="muted">O texto será dividido automaticamente em chunks semânticos e indexado no vector database (ChromaDB).</small>
+      </div>
+
+      <!-- BOTÕES DE AÇÃO -->
+      <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:1.8rem;">
+        <a href="{{ url_for('policy.list_policies') }}" class="table-button ghost" style="text-decoration:none;">
+          <i class="fa-solid fa-xmark"></i> Cancelar
+        </a>
+        <button type="submit" class="table-button primary" style="padding:10px 24px; font-weight:600;">
+          <i class="fa-solid fa-floppy-disk"></i> Guardar Política
+        </button>
+      </div>
+
+    </form>
   </div>
-  <button type="submit">Guardar</button>
-</form>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+  let currentMode = 'file';
+
+  function setMode(mode) {
+    currentMode = mode;
+    const btnFile = document.getElementById('btnModeFile');
+    const btnText = document.getElementById('btnModeText');
+    const secFile = document.getElementById('sectionFile');
+    const secText = document.getElementById('sectionText');
+
+    if (mode === 'file') {
+      btnFile.classList.add('active');
+      btnText.classList.remove('active');
+      secFile.style.display = 'block';
+      secText.style.display = 'none';
+    } else {
+      btnText.classList.add('active');
+      btnFile.classList.remove('active');
+      secText.style.display = 'block';
+      secFile.style.display = 'none';
+    }
+  }
+
+  // Se já existe conteúdo de política ao editar, abre no modo texto por defeito
+  {% if policy and policy.content %}
+    setMode('text');
+  {% endif %}
+
   document.getElementById('fileInput').addEventListener('change', function() {
     const file = this.files[0];
     const info = document.getElementById('fileInfo');
     if (file) {
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        const content = e.target.result;
-        const lines   = content.split(/\\r?\\n/).length;
-        info.textContent = `Pré-visualização: ${lines} linhas, ${(file.size/1024).toFixed(2)} KB`;
-      };
-      reader.readAsText(file);
+      info.style.display = 'inline-block';
+      info.innerHTML = `<i class="fa-solid fa-file-code"></i> Ficheiro selecionado: <strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)`;
     } else {
+      info.style.display = 'none';
       info.textContent = '';
     }
+  });
+
+  document.getElementById('policyForm').addEventListener('submit', function(ev) {
+    if (this.dataset.confirmed === 'true') return;
+
+    const fileInput = document.getElementById('fileInput');
+    const contentText = document.getElementById('content').value.trim();
+
+    if (currentMode === 'file' && (!fileInput.files || fileInput.files.length === 0)) {
+      {% if not policy %}
+        ev.preventDefault();
+        if (window.showFlashToast) showFlashToast('aviso', 'Por favor selecione um ficheiro ou mude para o modo "Texto Manual".');
+        return;
+      {% endif %}
+    } else if (currentMode === 'text' && contentText === '') {
+      ev.preventDefault();
+      if (window.showFlashToast) showFlashToast('aviso', 'Por favor introduza o texto da política normativa.');
+      return;
+    }
+
+    ev.preventDefault();
+    const form = this;
+    showModal({
+      title: '<i class="fa-solid fa-file-shield" style="color:#5fc319;"></i> Confirmar Gravação de Política',
+      body: '<p style="color:#e0e0e0; font-size:0.9rem;">Deseja guardar e indexar esta política de segurança no repositório normativo SOC?</p>',
+      actions: [
+        {
+          label: 'Guardar e Indexar',
+          onClick: () => {
+            form.dataset.confirmed = 'true';
+            form.submit();
+          }
+        },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
   });
 </script>
 {% endblock %}

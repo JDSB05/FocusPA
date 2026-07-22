@@ -28,88 +28,296 @@ LOG_DIR = PROJECT_ROOT / "metrics"
 # PARÂMETROS EDITÁVEIS NA INTERFACE (whitelist com explicações em PT-PT simples)
 # ==============================================================================
 ENV_PARAMS = [
+    # --- INFRAESTRUTURA ---
     {
-        "key": "SOC_MIN_PIVOTS",
-        "label": "Pesquisas mínimas do investigador",
-        "tipo": "int",
-        "default": "1",
-        "help": "Número mínimo de pesquisas no Elasticsearch que a IA investigadora "
-                "é obrigada a fazer antes de entregar o relatório. Com 0, a IA decide "
-                "sozinha (e na prática nunca pesquisa); com 1, é forçada a procurar "
-                "evidência de correlação — recomendado.",
-    },
-    {
-        "key": "LLM_MAX_ROUNDS",
-        "label": "Rondas máximas de investigação",
-        "tipo": "int",
-        "default": "6",
-        "help": "Quantas vezes, no máximo, a IA investigadora pode voltar a pesquisar "
-                "antes de ser obrigada a concluir. Mais rondas = investigações "
-                "potencialmente mais profundas, mas mais lentas.",
-    },
-    {
-        "key": "LLM_NUM_CTX",
-        "label": "Memória de contexto da IA investigadora (tokens)",
-        "tipo": "int",
-        "default": "32768",
-        "help": "Quanta informação a IA consegue 'ter presente' ao mesmo tempo durante "
-                "uma investigação. Valores maiores permitem mais evidência em memória, "
-                "mas gastam mais memória da placa gráfica. 32768 é o valor validado.",
-    },
-    {
-        "key": "LLM_TEMPERATURE",
-        "label": "Criatividade da IA investigadora",
-        "tipo": "float",
-        "default": "0.7",
-        "help": "Controla o quão variadas são as respostas da IA (0 = sempre igual, "
-                "1 = mais variada). Atenção: 0.0 está desaconselhado — provoca loops "
-                "de repetição com o modo de raciocínio ativo. Validado: 0.7.",
-    },
-    {
-        "key": "LLM_THINK",
-        "label": "Modo de raciocínio (thinking)",
-        "tipo": "bool",
-        "default": "true",
-        "help": "Quando ativo, a IA investigadora 'pensa' internamente antes de "
-                "responder, o que melhora a qualidade das investigações. Desligar "
-                "torna as respostas mais rápidas mas menos fundamentadas.",
-    },
-    {
-        "key": "LMD_WINDOW_OVERLAP",
-        "label": "Sobreposição entre janelas de logs",
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "DATABASE_URL",
+        "label": "URL de Ligação à Base de Dados PostgreSQL",
         "tipo": "str",
-        "default": "0",
-        "help": "Quantos logs cada janela de análise partilha com a anterior (número, "
-                "ex.: 64, ou percentagem, ex.: 25%). Com 0, as janelas não se sobrepõem. "
-                "Sobreposição ajuda a apanhar ataques cortados na fronteira entre "
-                "janelas, mas cria mais janelas para analisar (mais trabalho).",
+        "default": "postgresql://focuspa:123456@localhost:5433/focus_db",
+        "help": "Endereço de ligação SQLAlchemy ao servidor PostgreSQL onde são guardadas as anomalias, auditorias e definições.",
     },
     {
-        "key": "RCA_DRAIN_ON_EXIT",
-        "label": "Terminar investigações pendentes ao desligar",
-        "tipo": "bool",
-        "bool_style": "num",  # o daemon compara com == "1" — gravar 1/0
-        "default": "0",
-        "help": "Ao desligar o daemon, esperar que as investigações em fila terminem "
-                "(ligado) ou descartá-las imediatamente (desligado). Ligar em sessões "
-                "de teste curtas para não perder investigações nas estatísticas.",
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "SECRET_KEY",
+        "label": "Chave Secreta do Flask (Sessão)",
+        "tipo": "str",
+        "default": "dev",
+        "help": "Chave de assinatura criptográfica para garantir a segurança dos cookies e sessões de utilizador na interface web.",
     },
     {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "ELASTICSEARCH_URL",
+        "label": "URL do Servidor Elasticsearch",
+        "tipo": "str",
+        "default": "http://localhost:9200",
+        "help": "Endpoint HTTP do servidor Elasticsearch que armazena os eventos e a telemetria bruta do Windows Sysmon.",
+    },
+    {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "ELASTICSEARCH_INDEX",
+        "label": "Nome do Índice no Elasticsearch",
+        "tipo": "str",
+        "default": "lmd-windows-logs-raw",
+        "help": "Índice (ou alias) consumido pelo daemon e pelas pesquisas do investigador para extrair os registos de logs.",
+    },
+    {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "CHROMA_HOST",
+        "label": "Host da BD Vetorial ChromaDB",
+        "tipo": "str",
+        "default": "localhost",
+        "help": "Endereço onde a base de dados vetorial ChromaDB está alojada para recuperação de normas e políticas.",
+    },
+    {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "CHROMA_PORT",
+        "label": "Porta do ChromaDB",
+        "tipo": "int",
+        "default": "8000",
+        "help": "Porta de comunicação TCP do serviço ChromaDB.",
+    },
+    {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "LLM_URL",
+        "label": "URL do Servidor Ollama",
+        "tipo": "str",
+        "default": "http://localhost:11434",
+        "help": "Endpoint da API local do Ollama responsável por executar a inferência dos modelos de Inteligência Artificial.",
+    },
+    {
+        "category": "Infraestrutura & Conexões",
+        "category_icon": "fa-server",
+        "key": "MCP_URL",
+        "label": "URL do Servidor de Ferramentas MCP",
+        "tipo": "str",
+        "default": "http://localhost:9400/mcp",
+        "help": "Endpoint HTTP do servidor de ferramentas agenticas MCP (Model Context Protocol).",
+    },
+
+    # --- MODELOS IA ---
+    {
+        "category": "Modelos de IA (Ollama & Embeddings)",
+        "category_icon": "fa-brain",
         "key": "LLM_MODEL",
-        "label": "Modelo de IA do investigador (RCA)",
+        "label": "Modelo Principal do Investigador RCA",
         "tipo": "str",
         "default": "gemma4:26b",
-        "help": "Modelo do Ollama usado para investigar as anomalias e escrever os "
-                "relatórios forenses. Tem de estar instalado no Ollama. O validado "
-                "é o gemma4:26b (~18 GB de memória gráfica).",
+        "help": "Modelo do Ollama encarregue de analisar anomalias e redigir o relatório forense. Requerido: gemma4:26b.",
     },
     {
-        "key": "CHAT_LLM_MODEL",
-        "label": "Modelo de IA do chat da web",
+        "category": "Modelos de IA (Ollama & Embeddings)",
+        "category_icon": "fa-brain",
+        "key": "LLM_MODEL_LIGHT",
+        "label": "Modelo Auxiliar / Leve",
         "tipo": "str",
-        "default": "qwen2.5:32b",
-        "help": "Modelo do Ollama usado apenas no chat/assistente da interface web. "
-                "É independente do investigador — mudar aqui não afeta as investigações.",
+        "default": "qwen2.5:1.5b",
+        "help": "Modelo compacto para tarefas de processamento rápido e reformulação de pesquisas.",
+    },
+    {
+        "category": "Modelos de IA (Ollama & Embeddings)",
+        "category_icon": "fa-brain",
+        "key": "CHAT_LLM_MODEL",
+        "label": "Modelo do Assistente de Chat Web",
+        "tipo": "str",
+        "default": "gemma4:26b",
+        "help": "Modelo do Ollama utilizado no assistente de conversa da web. Pode ser alterado independentemente do RCA.",
+    },
+    {
+        "category": "Modelos de IA (Ollama & Embeddings)",
+        "category_icon": "fa-brain",
+        "key": "EMBED_MODEL",
+        "label": "Modelo de Embeddings Vetoriais",
+        "tipo": "str",
+        "default": "sentence-transformers/all-MiniLM-L6-v2",
+        "help": "Modelo HuggingFace utilizado para converter texto de políticas em vetores densos no ChromaDB.",
+    },
+
+    # --- INVESTIGADOR RCA ---
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "SOC_MIN_PIVOTS",
+        "label": "Pesquisas Mínimas Obrigatorias",
+        "tipo": "int",
+        "default": "1",
+        "help": "Número mínimo de pesquisas no Elasticsearch que a IA investigadora é obrigada a fazer antes de emitir o relatório.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_MAX_ROUNDS",
+        "label": "Rondas Máximas de Investigação",
+        "tipo": "int",
+        "default": "6",
+        "help": "Número máximo de rondas agenticas de pesquisa por anomalia antes da conclusão forçada do relatório.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_NUM_CTX",
+        "label": "Janela de Contexto (Tokens)",
+        "tipo": "int",
+        "default": "32768",
+        "help": "Quantidade máxima de tokens em memória durante a investigação (ex.: 32768 ou 49152).",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_TEMPERATURE",
+        "label": "Criatividade (Temperature)",
+        "tipo": "float",
+        "default": "0.7",
+        "help": "Grau de variabilidade nas respostas. Nota: 0.0 é desaconselhado com modo de raciocínio (thinking) ativo.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_THINK",
+        "label": "Modo de Raciocínio (Thinking)",
+        "tipo": "bool",
+        "default": "true",
+        "help": "Ativa o raciocínio interno profundo do modelo antes da resposta final.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_TOP_P",
+        "label": "Amostragem Nucleus (Top P)",
+        "tipo": "float",
+        "default": "0.95",
+        "help": "Limiar de probabilidade acumulada para escolha dos tokens nas respostas da IA.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_TOP_K",
+        "label": "Amostragem Top K",
+        "tipo": "int",
+        "default": "64",
+        "help": "Número de tokens candidatos mais prováveis considerados a cada geração.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "LLM_REPEAT_PENALTY",
+        "label": "Penalização de Repetição",
+        "tipo": "float",
+        "default": "1.2",
+        "help": "Factor de penalização contra frases ou expressões repetitivas.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "MCP_TOOL_RESULT_MAX_CHARS",
+        "label": "Tamanho Máximo do Resultado de Ferramenta",
+        "tipo": "int",
+        "default": "6000",
+        "help": "Limite de caracteres para truncar resultados longos de pesquisas de ferramentas MCP.",
+    },
+    {
+        "category": "Investigador Forense SOC (RCA Agentico)",
+        "category_icon": "fa-user-ninja",
+        "key": "CTX_BUDGET_RATIO",
+        "label": "Proporção de Orçamento de Contexto",
+        "tipo": "float",
+        "default": "0.80",
+        "help": "Percentagem da janela de contexto atingida a partir da qual o agente deve encerrar a pesquisa e concluir.",
+    },
+
+    # --- DAEMON DE DETEÇÃO ---
+    {
+        "category": "Daemon de Deteção de Anomalias",
+        "category_icon": "fa-shield-halved",
+        "key": "LMD_WINDOW_OVERLAP",
+        "label": "Sobreposição entre Janelas de Logs",
+        "tipo": "str",
+        "default": "0",
+        "help": "Logs partilhados entre janelas consecutivas do mesmo host (ex.: 64 ou 25%). Evita ataques cortados nas margens.",
+    },
+    {
+        "category": "Daemon de Deteção de Anomalias",
+        "category_icon": "fa-shield-halved",
+        "key": "RCA_DRAIN_ON_EXIT",
+        "label": "Processar Fila Pendente ao Desligar",
+        "tipo": "bool",
+        "bool_style": "num",
+        "default": "0",
+        "help": "1 = Ao desligar o daemon, aguarda o fim das investigações na fila; 0 = encerra imediatamente.",
+    },
+
+    # --- CHAT RAG & POLÍTICAS ---
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "CHAT_MAX_ROUNDS",
+        "label": "Rondas Máximas do Chat",
+        "tipo": "int",
+        "default": "4",
+        "help": "Limite de interações preservadas na memória de conversação do assistente RAG.",
+    },
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "CHAT_NUM_CTX",
+        "label": "Janela de Contexto do Chat (Tokens)",
+        "tipo": "int",
+        "default": "16384",
+        "help": "Tamanho da memória de contexto para o assistente conversacional da web.",
+    },
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "RAG_ES_LOG_LIMIT",
+        "label": "Limite de Logs ES no Contexto RAG",
+        "tipo": "int",
+        "default": "20",
+        "help": "Número máximo de logs do Elasticsearch injetados no prompt do assistente a cada pergunta.",
+    },
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "RAG_CHROMA_LIMIT",
+        "label": "Limite de Fragmentos de Políticas ChromaDB",
+        "tipo": "int",
+        "default": "5",
+        "help": "Número de excertos de normas de conformidade injetados no contexto do RAG.",
+    },
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "USE_HYDE",
+        "label": "Pesquisa Hipotética HyDE",
+        "tipo": "bool",
+        "default": "false",
+        "help": "Ativa a geração prévia de uma resposta hipotética para enriquecer a pesquisa vetorial.",
+    },
+    {
+        "category": "Chat RAG & Políticas de Segurança",
+        "category_icon": "fa-comments",
+        "key": "USE_SIGN",
+        "label": "Extração de Assinaturas de Políticas",
+        "tipo": "bool",
+        "default": "false",
+        "help": "Ativa o extrator de assinaturas e regras formais a partir dos documentos de política.",
+    },
+
+    # --- MÉTRICAS ---
+    {
+        "category": "Métricas & Auditoria",
+        "category_icon": "fa-chart-line",
+        "key": "LLM_METRICS_CSV_PATH",
+        "label": "Caminho do Ficheiro de Métricas CSV",
+        "tipo": "str",
+        "default": "metrics/llm_metrics.csv",
+        "help": "Ficheiro onde são guardadas as métricas de tokens, latência e desempenho dos modelos LLM.",
     },
 ]
 
