@@ -2,7 +2,14 @@
 
 from flask import jsonify, render_template, request
 
-from app.services.daemon_manager import ENV_PARAMS, GESTOR, gravar_env, ler_env
+from app.services.daemon_manager import (
+    ENV_PARAMS,
+    GESTOR,
+    detetar_daemons,
+    gravar_env,
+    ler_env,
+    parar_pid,
+)
 
 
 def settings_page():
@@ -35,13 +42,36 @@ def daemon_status():
 
 
 def daemon_start():
-    ok, msg = GESTOR.iniciar()
-    return jsonify({"ok": ok, "mensagem": msg, "estado": GESTOR.estado()}), (200 if ok else 409)
+    # ?forcar=1 só depois de o analista confirmar no aviso de conflito.
+    forcar = str(request.args.get("forcar", "")).lower() in ("1", "true", "yes")
+    ok, msg = GESTOR.iniciar(forcar=forcar)
+    estado = GESTOR.estado()
+    resposta = {"ok": ok, "mensagem": msg, "estado": estado}
+    if not ok and estado.get("daemons"):
+        resposta["conflito"] = True
+        resposta["daemons"] = estado["daemons"]
+    return jsonify(resposta), (200 if ok else 409)
 
 
 def daemon_stop():
     ok, msg = GESTOR.parar()
     return jsonify({"ok": ok, "mensagem": msg, "estado": GESTOR.estado()}), (200 if ok else 409)
+
+
+def daemon_stop_pid():
+    """Pára um daemon específico pelo PID (inclui órfãos não geridos pela web)."""
+    dados = request.get_json(silent=True) or request.form.to_dict()
+    try:
+        pid = int(dados.get("pid"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "mensagem": "PID em falta ou inválido."}), 400
+    ok, msg = parar_pid(pid)
+    return jsonify({"ok": ok, "mensagem": msg, "estado": GESTOR.estado()}), (200 if ok else 409)
+
+
+def daemon_scan():
+    """Lista todos os daemons a correr, venham da web ou da consola."""
+    return jsonify({"daemons": detetar_daemons(), "estado": GESTOR.estado()})
 
 
 def env_save():

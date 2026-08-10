@@ -2,24 +2,17 @@
 from datetime import datetime
 from contextlib import nullcontext
 import os
-from pathlib import Path
 import re
 import json
-import requests
+import asyncio
 from ollama import Client
-
-from sentence_transformers import util
-from sentence_transformers import SentenceTransformer
-
-from app.services.embeddings import embed as embed_fn
-from app.services.chroma_client import get_chroma_client
-from app.services.elastic import es
-from app.utils.metrics import LLMRunMetrics, count_tokens
 from dotenv import load_dotenv
+
+from app.utils.metrics import LLMRunMetrics
 
 import mcp
 from mcp import ClientSession as MCPClientSession
-from mcp import Tool as MCPTool
+from mcp.client.streamable_http import streamablehttp_client
 
 # Reutiliza a infraestrutura agentica do motor SOC (compactação de resultados,
 # estimativa de tokens e conversão MCP→Ollama) para manter o prompt eficiente
@@ -35,12 +28,6 @@ from app.services.soc_investigator import (
 
 load_dotenv(dotenv_path='../.env')
 
-EMBED_MODEL = os.environ.get(
-    "EMBED_MODEL",
-    "sentence-transformers/all-MiniLM-L6-v2"
-    # alternativa: "PORTULAN/serafim-900m-portuguese-pt-sentence-encoder" (requiere configuración especial)
-    # alternativa mínima (multilingue): "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-)
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:11434")
 LLM_MODEL = os.environ.get("LLM_MODEL", "deepseek-r1")
 LLM_MODEL_LIGHT = os.environ.get("LLM_MODEL_LIGHT", "deepseek-coder-v2")
@@ -51,94 +38,15 @@ CHAT_LLM_MODEL = os.environ.get("CHAT_LLM_MODEL", "qwen2.5:32b")
 CHAT_MAX_ROUNDS = int(os.environ.get("CHAT_MAX_ROUNDS", "4"))
 CHAT_NUM_CTX = int(os.environ.get("CHAT_NUM_CTX", "16384"))
 CHAT_CTX_BUDGET_RATIO = float(os.environ.get("CHAT_CTX_BUDGET_RATIO", "0.80"))
+CHAT_MCP_URL = os.environ.get("MCP_URL", "http://localhost:9400/mcp")
 
 ollama = Client(
   host=LLM_URL,
   headers={'x-some-header': 'some-value'}
 )
 
-# ===== Embeddings - Lazy initialization =====
-embedder = None
-_embedder_initialized = False
-
-def get_embedder():
-    """Lazy initialization del embedder para evitar problemas de carga en import."""
-    global embedder, _embedder_initialized
-    
-    if _embedder_initialized:
-        return embedder
-    
-    try:
-        print(f"[INFO] Cargando embedder model: {EMBED_MODEL}")
-        embedder = SentenceTransformer(EMBED_MODEL)
-        _embedder_initialized = True
-        print(f"[OK] Embedder cargado exitosamente")
-        return embedder
-    except Exception as e:
-        print(f"[ERROR] Error cargando embedder: {e}")
-        _embedder_initialized = True
-        embedder = None
-        return None
 
 # ===== Metrics helpers =====
-
-def _parse_limit(value, default: int) -> int:
-    try:
-        if value is None:
-            return default
-        return max(int(value), 0)
-    except (TypeError, ValueError):
-        return default
-
-
-def get_context_limits(
-    max_es_logs: int | None = None,
-    max_chroma_chunks: int | None = None,
-) -> tuple[int, int]:
-    """Resolve how many ES logs and Chroma chunks should be used."""
-
-    default_es = _parse_limit(os.environ.get("RAG_ES_LOG_LIMIT"), 20)
-    default_chroma = _parse_limit(os.environ.get("RAG_CHROMA_LIMIT"), 5)
-
-    es_limit = _parse_limit(max_es_logs, default_es)
-    chroma_limit = _parse_limit(max_chroma_chunks, default_chroma)
-    return es_limit, chroma_limit
-
-
-def prepare_rag_context(
-    *,
-    natural_question: str,
-    refined_query: str,
-    es_limit: int,
-    chroma_limit: int,
-    time_from: str | None = None,
-    time_to: str | None = None,
-) -> dict:
-    """Fetch context from Elasticsearch and Chroma respecting the limits."""
-
-    es_blocks: list[str] = []
-    if es_limit > 0:
-        es_docs = es_search(refined_query, time_from=time_from, time_to=time_to, size=es_limit)
-        es_blocks = [
-            f"@timestamp={d.get('@timestamp')} event.code={_g(d,'event.code')} "
-            f"winlog.event_id={_g(d,'winlog.event_id')} user.name={_g(d,'user.name')}\n{d.get('message','')}"
-            for d in es_docs
-        ]
-
-    chroma_blocks: list[str] = []
-    if chroma_limit > 0:
-        chroma_pairs = chroma_search(natural_question, top_k=chroma_limit)
-        chroma_blocks = [f"[POLICY]\n{p['text']}" for p in chroma_pairs if p.get("text")]
-
-    context_blocks = es_blocks + chroma_blocks
-    context_text = "\n\n---\n\n".join(context_blocks[:12])
-
-    return {
-        "es_blocks": es_blocks,
-        "chroma_blocks": chroma_blocks,
-        "context_blocks": context_blocks,
-        "context_text": context_text,
-    }
 
 
 def _format_messages_for_metrics(messages: list[dict]) -> str:
@@ -400,8 +308,7 @@ def ask_llm_stream(
                 stream = ollama.chat(
                     model=model,
                     messages=msgs,
-                    stream=True,
-                    think=False
+                    stream=True
                 )
 
                 for chunk in stream:
@@ -445,613 +352,131 @@ def ask_llm_stream(
         yield error_text
         return
 
-# ===== Reformulação =====
-def reformulate_for_es(question: str) -> str:
-    prompt = f"""
-Reformula a pergunta para uma query Elasticsearch em JSON válido, SEM comentários ou texto fora do JSON.
-Regras:
-- Se a pergunta incluir vários valores para um campo, usar "terms" (plural) em vez de "term".
-- Colocar filtros temporais (intervalos de datas) **sempre dentro de "range"**, nunca diretamente como chave.
-  Exemplo correto:
-  {{ "range": {{ "@timestamp": {{ "gte": "...", "lte": "..." }} }} }}
-- Colocar filtros temporais dentro de "filter" e não "must".
-- Devolver apenas JSON válido, nada mais.
-- Se a pergunta for muito vaga e não houver dados suficientes para gerar a query, devolver apenas: null
-
-Campos comuns que podes usar: 
-- "hour_of_day" (range)
-- "@timestamp" (range)
-- "event.code"
-- "winlog.event_id"
-- "user.name"
-- "access_mask"
-- "log.level"
-- "log_name"
-
-Hoje é {datetime.utcnow().isoformat()}Z.
-
-Pergunta original:
-{question}
-
-Resposta (apenas JSON ou null):
-"""
-    try:
-        text = ask_llm(prompt, LLM_MODEL_LIGHT).strip()
-        text = strip_json_markdown(text)
-
-        if text.lower() == "null":
-            return "null"
-
-        try:
-            parsed = json.loads(text)
-        except Exception:
-            print(f"[WARN] [Reformulação] Resposta não era JSON: {text}...")
-            return "null"
-
-        if isinstance(parsed, list):
-            return json.dumps(build_es_query_from_events(parsed))
-
-        if isinstance(parsed, dict):
-            return json.dumps(parsed)  # respeitar query já válida
-
-        print(f"[WARN] [Reformulação] Tipo inesperado: {type(parsed)}")
-        return "null"
-
-    except Exception as e:
-        print(f"[ERROR] [Reformulação] {e}")
-        return "null"
-
 
 # ===== Elasticsearch =====
 
-FIELDS_MIN = [
-    "@timestamp",
-    "event.kind","event.category","event.type","event.outcome","event.code",
-    "event.module","event.dataset",
-    "host.name",
-    "user.name",
-    "process.pid","process.name",
-    "winlog.channel","winlog.provider_name","winlog.record_id",
-]
-
-FIELDS_SECURITY = [
-    "winlog.event_data.LogonType",
-    "winlog.event_data.SubjectUserName",
-    "winlog.event_data.TargetUserName",
-    "winlog.event_data.LogonId",
-    "winlog.event_data.IpAddress","winlog.event_data.IpPort",
-    "winlog.event_data.ProcessId","winlog.event_data.ProcessName",
-]
-
-def es_search(query_text: str, time_from: str | None = None, time_to: str | None = None,
-              size: int = 20, include_security: bool = False, include_message: bool = False):
-    import json
-    wanted = FIELDS_MIN + (FIELDS_SECURITY if include_security else []) + (["message"] if include_message else [])
-    excludes = ["event.original"]  # XML bruto
-
-    try:
-        body = json.loads(query_text)
-    except json.JSONDecodeError:
-        must = [{"match": {"message": {"query": query_text}}}]
-        filters = []
-        if time_from or time_to:
-            r = {}
-            if time_from: r["gte"] = time_from
-            if time_to:   r["lte"] = time_to
-            filters.append({"range": {"@timestamp": r}})
-        body = {"query": {"bool": {"must": must, "filter": filters}}, "size": size}
-
-    # Limita campos devolvidos e filtra metadados do payload
-    res = es.search(
-        index=DEFAULT_INDEX_NAME,
-        body=body,
-        _source=wanted,
-        _source_excludes=excludes,
-        filter_path=["hits.hits._index","hits.hits._id","hits.hits._source"]
-    )
-    hits = (res.get("hits", {}) or {}).get("hits", [])  # já filtrado
-    return [{**h["_source"], "_id": h["_id"], "_index": h["_index"]} for h in hits]
-
-# ===== Chroma =====
-def chroma_search(query, top_k=5):
-    print(f"[INFO] [Chroma] Iniciando pesquisa para: {query}")
-    
-    chroma = get_chroma_client()
-    if chroma is None:
-        print("[WARNING] ChromaDB no disponible. Devolviendo lista vacía.")
-        return []
-    
-    try:
-        query_embedding = embed_fn([query])[0]
-        results = chroma.get_or_create_collection("policies").query(
-            query_embeddings=[query_embedding], n_results=top_k
-        )
-        documents = results.get("documents")[0] or []
-        metadatas = results.get("metadatas")[0] or results.get("metas")[0] or []
-        distances = results.get("distances")[0] or []
-
-        pairs = []
-        def pick(lst, i):
-            try:
-                v = lst[i]
-                return v[0] if isinstance(v, list) else v
-            except Exception:
-                return None
-
-        for i in range(max(len(documents), len(metadatas), len(distances))):
-            pairs.append({
-                "text": pick(documents, i) or "",
-                "meta": pick(metadatas, i) or {},
-                "score": pick(distances, i) or 0.0
-            })
-        return pairs
-    except Exception as e:
-        print(f"[ERROR] Error en búsqueda Chroma: {e}")
-        return []
-
-
-
-# ===== Prompt =====
-def build_final_prompt(context_blocks: list[str], question: str, num_objects: int = None) -> str:
-    context = "\n\n---\n\n".join(context_blocks)
-        #################################
-    # Diretoria onde este ficheiro .py está
-    base_dir = Path(__file__).resolve().parent
-    print(f"[DEBUG] Diretoria base para log.txt: {base_dir}")
-    log_file = base_dir / "log.txt"
-    print(f"[DEBUG] Caminho completo do log.txt: {log_file}")
-    if log_file.exists():
-        with open(log_file, "r", encoding="utf-8") as f:
-            log_content = f.read()
-            try:
-                log_array = json.loads(log_content)
-                if isinstance(log_array, list) and num_objects is not None:
-                    log_array = log_array[:num_objects]
-                context = json.dumps(log_array, indent=2)
-                print(f"[DEBUG] Log.txt convertido em JSON com {len(log_array)} objetos.")
-            except:
-                context = log_content
-                
-            print("[DEBUG] Usando log.txt como contexto (desenvolvimento)")
-        print("[DEBUG] Contexto do log.txt:")
-        
-    else:
-        print("[DEBUG] Nenhum log.txt encontrado, contexto padrão usado.")
-    #################################
-    return f"""Contexto (logs e políticas relevantes, tens de responder baseando-te nas políticas fornecidas, as políticas estão depois dos logs):
-{context}
-
-Tarefa:
-Responde de forma técnica e sucinta, como perito em Windows Event Logs (segurança/auditoria).
-Hoje é {datetime.utcnow().isoformat()}Z.
-
-Pergunta original:
-{question}
-
-Resposta:"""
-
-# ===== RAG (compat: não stream) =====
-def query_hybrid_rag(
-    question: str,
-    time_from: str | None = None,
-    time_to: str | None = None,
-    max_es_logs: int | None = None,
-    max_chroma_chunks: int | None = None,
-) -> str:
-    refined = reformulate_for_es(question)
-    print(f"[INFO] Query reformulada: {refined!r}")
-    if is_nullish_query(refined):
-        print("[INFO] Pergunta demasiado vaga, não há pesquisa.")
-        return "A pergunta é demasiado vaga para pesquisa. Especifica melhor (ex.: intervalo temporal, event_id, user.name)."
-
-    es_limit, chroma_limit = get_context_limits(max_es_logs, max_chroma_chunks)
-    ctx = prepare_rag_context(
-        natural_question=question,
-        refined_query=refined,
-        es_limit=es_limit,
-        chroma_limit=chroma_limit,
-        time_from=time_from,
-        time_to=time_to,
-    )
-
-    blocks = ctx["context_blocks"]
-    if not blocks:
-        return "Não encontrei contexto relevante no Elasticsearch nem no Chroma para responder."
-
-    final_prompt = build_final_prompt(blocks[:12], question)
-    extras = {
-        "num_es_logs": len(ctx["es_blocks"]),
-        "num_chroma_chunks": len(ctx["chroma_blocks"]),
-        "elastic_logs_limit": es_limit,
-        "chroma_chunks_limit": chroma_limit,
-        "question_tokens": count_tokens(question, LLM_MODEL),
-        "question_chars": len(question),
-        "context_tokens": count_tokens(ctx["context_text"], LLM_MODEL),
-        "context_chars": len(ctx["context_text"]),
-    }
-
-    response = ask_llm(
-        final_prompt,
-        LLM_MODEL,
-        metrics_service="chat",
-        metrics_operation="hybrid_rag",
-        metrics_extra=extras,
-    )
-    return response
 
 # ----- RAG (stream)
-def query_hybrid_rag_stream(
-    question: str,
-    time_from: str | None = None,
-    time_to: str | None = None,
-    messages: list[dict] | None = None,   # histórico do browser
-    model: str = LLM_MODEL,                # usa o teu default
-    max_es_logs: int | None = None,
-    max_chroma_chunks: int | None = None,
-):
-    """
-    Constrói contexto via RAG (ES + Chroma), injeta como mensagem SYSTEM
-    e envia para o LLM juntamente com o histórico do browser (messages).
-    """
-    # Pergunta efetiva a usar no RAG (se question vier vazio, tenta última do user)
-    def _last_user_question(msgs):
-        if not isinstance(msgs, list):
-            return ""
-        for m in reversed(msgs):
-            if (m.get("role") or "").lower() == "user":
-                txt = (m.get("content") or "").strip()
-                if txt:
-                    return txt
-        return ""
 
-    final_question = (question or "").strip() or _last_user_question(messages)
-    if not final_question:
-        yield "Pergunta vazia."
-        return
-
-    refined = reformulate_for_es(final_question)
-    print(f"[INFO] Query reformulada (stream): {refined!r}")
-
-    # if is_nullish_query(refined):
-    #     yield "A pergunta é demasiado vaga para pesquisa. Especifica melhor (ex.: intervalo temporal, event_id, user.name)."
-    #     return
-
-    # ---- Elasticsearch ----
-    es_limit, chroma_limit = get_context_limits(max_es_logs, max_chroma_chunks)
-    ctx = prepare_rag_context(
-        natural_question=final_question,
-        refined_query=refined,
-        es_limit=es_limit,
-        chroma_limit=chroma_limit,
-        time_from=time_from,
-        time_to=time_to,
-    )
-
-    blocks = ctx["context_blocks"]
-    if not blocks:
-        print("[INFO] Nenhum contexto relevante encontrado.")
-        #yield "Não encontrei contexto relevante no Elasticsearch nem no Chroma para responder."
-        #return
-
-    # ---- Mensagem SYSTEM com o contexto RAG ----
-    context = ctx["context_text"]
-    context = build_final_prompt(blocks[:12], final_question, num_objects=20)
-    print(f"[DEBUG] Contexto final para o LLM (stream): {context[:500]}...")
-    system_ctx = (
-        "Contexto (logs e políticas relevantes):\n"
-        f"{context}\n\n"
-        "Instruções:\n"
-        "- Responde de forma técnica e sucinta, como perito em Windows Event Logs (segurança/auditoria).\n"
-        "- Usa apenas o contexto acima. Se faltar informação, diz explicitamente o que falta.\n"
-        f"- Hoje é {datetime.utcnow().isoformat()}Z.\n"
-    )
-
-    # ---- Normaliza histórico do browser (mantém últimas N mensagens) ----
-    N = 12
-    norm_msgs = []
-    if isinstance(messages, list):
-        for m in messages[-N:]:
-            role = (m.get("role") or "user").lower()
-            content = (m.get("content") or "").lstrip("\u0001")
-            if content:
-                norm_msgs.append({"role": role, "content": content})
-
-    # Garante que a última mensagem do histórico é a 'final_question' (do user)
-    if not norm_msgs or norm_msgs[-1]["role"] != "user":
-        norm_msgs.append({"role": "user", "content": final_question})
-
-    # ---- Compose mensagens para o LLM (SYSTEM + histórico do browser) ----
-    combined_messages = [{"role": "system", "content": system_ctx}] + norm_msgs
-
-    metrics_extra = {
-        "num_es_logs": len(ctx["es_blocks"]),
-        "num_chroma_chunks": len(ctx["chroma_blocks"]),
-        "elastic_logs_limit": es_limit,
-        "chroma_chunks_limit": chroma_limit,
-        "question_tokens": count_tokens(final_question, model),
-        "question_chars": len(final_question),
-        "context_tokens": count_tokens(context, model),
-        "context_chars": len(context),
-    }
-
-    metrics_prompt = _format_messages_for_metrics(combined_messages)
-
-    for piece in delete_think_stream(
-        ask_llm_stream(
-            prompt=None,  # usamos messages
-            model=model,
-            messages=combined_messages,
-            metrics_service="chat",
-            metrics_operation="hybrid_rag_stream",
-            metrics_extra=metrics_extra,
-            metrics_prompt=metrics_prompt,
-        )
-    ):
-        yield piece
-
-
-def query_rag_stream_w_tools(
-    question: str,
-    time_from: str | None = None,
-    time_to: str | None = None,
-    messages: list[dict] | None = None,   # histórico do browser
-    model: str = LLM_MODEL,                # usa o teu default
-    max_es_logs: int | None = None,
-    max_chroma_chunks: int | None = None,
-    hist_size: int = 12,
-):
-    """
-    Versão com recurso a tools do ollama (base para MCP)
-    Envia pergunta para o LLM com tools do Ollama.
-    """
-    
-    # Pergunta efetiva a usar no RAG (se question vier vazio, tenta última do user)
-    def _last_user_question(msgs):
-        if not isinstance(msgs, list):
-            return ""
-        for m in reversed(msgs):
-            if (m.get("role") or "").lower() == "user" or (m.get("role") or "").lower() == "tool":
-                txt = (m.get("content") or "").strip()
-                if txt:
-                    return txt
-        return ""
-
-    def _es_log_search_tool(es_query: str, es_limit: int):
-        """
-        Ferramenta para pesquisa de logs no Elasticsearch.
-
-        es_query: string
-        es_limit: int (max resultados a devolver)
-
-        es_query deve obedecer as seguintes regras:
-        - Se a pergunta incluir vários valores para um campo, usar "terms" (plural) em vez de "term".
-        - Colocar filtros temporais (intervalos de datas) **sempre dentro de "range"**, nunca diretamente como chave.
-          Exemplo correto:
-          { "range": { "@timestamp": { "gte": "...", "lte": "..." } } }
-        - Colocar filtros temporais dentro de "filter" e não "must".
-        - Devolver apenas JSON válido, nada mais.
-        - Se a pergunta for muito vaga e não houver dados suficientes para gerar a query, devolver apenas: null
-
-        Campos comuns que podes usar:
-        - "hour_of_day" (range)
-        - "@timestamp" (range)
-        - "event.code"
-        - "winlog.event_id"
-        - "user.name"
-        - "access_mask"
-        - "log.level"
-        - "log_name"
-        """
-
-        # Tentativa de corrigir um erro comum do LLM de nao envolver a query em {"query": {...}}
-        if "query" not in es_query:
-            es_query = f'{{"query": {es_query}}}'
-
-        if es_limit > 0:
-            es_docs = es_search(es_query, time_from=time_from, time_to=time_to, size=es_limit)
-            es_blocks = [
-                f"@timestamp={d.get('@timestamp')} event.code={_g(d,'event.code')} "
-                f"winlog.event_id={_g(d,'winlog.event_id')} user.name={_g(d,'user.name')}\n{d.get('message','')}"
-                for d in es_docs
-            ]
-
-        return es_blocks
-    
-    def _chroma_policy_search_tool(chroma_query: str, chroma_limit):
-        """
-        Ferramenta para pesquisa de políticas no Chroma.
-
-        chroma_query: string (query otimizada para persquisa de políticas a uma base de dados do chromadb)
-        chroma_limit: int (numero maximo resultados a devolver)
-        """
-        if chroma_limit > 0:
-            chroma_pairs = chroma_search(chroma_query, top_k=chroma_limit)
-            chroma_blocks = [f"[POLICY]\n{p['text']}" for p in chroma_pairs if p.get("text")]
-        
-        return chroma_blocks
-
-    final_question = (question or "").strip() or _last_user_question(messages)
-    # if not final_question:
-    #     yield "Pergunta vazia."
-    #     return
-
-
-    norm_msgs = []
-    if isinstance(messages, list):
-        for m in messages[-hist_size:]:
-            role = (m.get("role") or "user").lower()
-            content = (m.get("content") or "").lstrip("\u0001")
-            if content:
-                norm_msgs.append({"role": role, "content": content})
-
-    # Garante que a última mensagem do histórico é a 'final_question' (do user)
-    if not norm_msgs or norm_msgs[-1]["role"] != "user":
-        norm_msgs.append({"role": "user", "content": final_question})
-
-    # Descricao detalhada das tools que o LLM pode usar, passada depois como argumento do ollama.chat() 
-    available_tools = [
-    {
-        "type": "function",
-        "function": {
-            "name": "_es_log_search_tool",
-            "description": (
-                "Searches Elasticsearch logs using a JSON query and returns formatted results. "
-                "Use this tool when the user asks to find or analyze system or security log events."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "es_query": {
-                        "type": "string",
-                        "description": 
-                            "A valid elasticsearch query in JSON format that must follow these rules:"
-                            " - If the user question includes multiple values for a field, use 'terms' (plural) instead of 'term'."
-                            " - Place time filters (date ranges) **always inside 'range'**, never directly as a key."
-                            " Correct example:"
-                            " { 'range': { '@timestamp': { 'gte': '...', 'lte': '...' } } }"
-                            " - Place time filters inside 'filter' and not 'must'."
-                            " - Must be only valid JSON"
-                            " - The JSON must be wrapped inside \"query\": { ... }"
-
-                            " Common fields you can use:"
-                            " - \"hour_of_day\" (range)"
-                            "- \"@timestamp\" (range)"
-                            "- \"event.code\""
-                            "- \"winlog.event_id\""
-                            "- \"user.name\""
-                            "- \"access_mask\""
-                            "- \"log.level\""
-                            "- \"log_name\""
-                    },
-                    "es_limit": {
-                        "type": "integer",
-                        "description": "Maximum number of log results to return."
-                    },
-                },
-                "required": ["es_query", "es_limit"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "_chroma_policy_search_tool",
-            "description": (
-                "Searches policy documents in a Chroma database and returns relevant policy texts. "
-                "Use this when the user asks about internal policies, rules, or compliance documents."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "chroma_query": {
-                        "type": "string",
-                        "description": "A natural-language or optimized query for searching policy content in ChromaDB."
-                    },
-                    "chroma_limit": {
-                        "type": "integer",
-                        "description": "Maximum number of policy results to return."
-                    },
-                },
-                "required": ["chroma_query", "chroma_limit"],
-            },
-        },
-    },
-]
-
-    system_ctx = (
-        "Instruções:\n"
-        "- Responde de forma técnica e sucinta, como perito em Windows Event Logs (segurança/auditoria).\n"
-        "- Usa apenas o contexto acima. Se faltar informação, diz explicitamente o que falta.\n"
-        f"- Hoje é {datetime.utcnow().isoformat()}Z.\n"
-    )
-
-    # ---- Compose mensagens para o LLM (SYSTEM + histórico do browser) ----
-    combined_messages = [{"role": "system", "content": system_ctx}] + norm_msgs
-
-    # E feita a pergunta inicial, apresentando as tools disponiveis
-    stream = ollama.chat(
-        model=model,
-        messages=combined_messages,
-        stream=True,
-        think=False,
-        tools=available_tools,
-    )
-
-    # Percorre-se a stream inicial e sao invocadas as tools conforme chamadas
-    collected_chunks = []
-    for chunk in stream:
-        if chunk.message.tool_calls:
-            for tool_call in chunk.message.tool_calls:
-                # Extracao de nome e argumentos da tool que se pretende chamar
-                tool_name = tool_call.function.name
-                tool_args = tool_call.function.arguments
-
-                # Chamada a tool e adicionada a resposta ao contexto
-                func_res = eval(f"{tool_name}(**{tool_args})")
-                combined_messages.append({"role": "tool", "name": tool_name, "content": str(func_res)})
-
-        content = (chunk.get("message") or {}).get("content") or chunk.get("response")
-        if content:
-            collected_chunks.append(content)
-            yield content
-        if chunk.get("done"):
-            break
-
-    # Segunda stream, agora com o contexto das tools
-    stream = ollama.chat(
-        model=model,
-        messages=combined_messages,
-        stream=True,
-        think=False
-    )
-
-    for chunk in stream:
-        content = (chunk.get("message") or {}).get("content") or chunk.get("response")
-        if content:
-            collected_chunks.append(content)
-            yield content
-        if chunk.get("done"):
-            break
 
 CHAT_MCP_SYSTEM_PROMPT = """És um assistente SOC especialista em Windows Event Logs / Sysmon (segurança e auditoria). Escreves SEMPRE em português de Portugal, de forma técnica e sucinta.
 
-# FERRAMENTAS (decide TU se precisas delas)
-- Perguntas conceptuais ou sobre a conversa → responde diretamente, SEM ferramentas.
-- Perguntas sobre eventos, utilizadores, máquinas, processos ou IPs concretos → usa es_log_search_tool.
-- Perguntas sobre políticas internas, regras ou compliance → usa chroma_policy_search_tool.
+# FERRAMENTAS (regra obrigatória)
+- Perguntas sobre políticas internas, regras, normas ou compliance — INCLUINDO pedidos de resumo
+  ("resume as políticas", "quais as regras", "que políticas existem") → usa SEMPRE
+  chroma_policy_search_tool, mesmo que aches que já sabes a resposta.
+- Perguntas sobre eventos, logs, anomalias, utilizadores, máquinas, processos, IPs ou horas
+  concretas → usa SEMPRE es_log_search_tool.
+- NUNCA respondas a perguntas factuais (sobre políticas ou sobre logs) a partir da tua memória
+  nem de respostas anteriores da conversa — pesquisa SEMPRE para obter evidência fresca.
+- Só respondes SEM ferramentas a perguntas puramente conceptuais/definições
+  (ex.: "o que é movimento lateral?", "explica o que é o EventID 8").
 
-# COMO PESQUISAR LOGS (es_log_search_tool)
-- Usa APENAS os filtros simples (user, host, process, dest_ip, event_id, time_from/time_to). NUNCA escrevas Elasticsearch DSL.
-- Usa só os filtros necessários; se vier vazio, alarga a janela temporal ou remove um filtro (no máximo UMA reformulação).
-- Os resultados vêm em linhas compactas (timestamp | EventID | User | Host | detalhes) — cita-os tal como aparecem.
+# COMO PESQUISAR
+- Políticas (chroma_policy_search_tool): query em linguagem natural que capte o tema
+  (ex.: "todas as políticas de segurança", "acesso remoto e movimento lateral", "credenciais/LSASS").
+- Logs (es_log_search_tool): usa APENAS filtros simples (user, host, process, dest_ip, event_id,
+  time_from/time_to). NUNCA escrevas Elasticsearch DSL. Se vier vazio, alarga a janela temporal ou
+  remove um filtro (no máximo UMA reformulação). Os resultados vêm em linhas compactas
+  (timestamp | EventID | User | Host | detalhes) — cita-os tal como aparecem.
 
 # RESPOSTA
-- Baseia-te apenas na evidência recolhida e no histórico; se faltar informação, diz explicitamente o que falta.
+- Baseia-te APENAS na evidência recolhida pelas ferramentas; se faltar informação, diz explicitamente o que falta.
 - Copia caminhos, processos, IPs e comandos EXATAMENTE como aparecem nos resultados."""
 
 
-async def query_rag_with_mcp_tools(
+# ===== Chat agentico MCP em STREAMING (thinking + resposta) =====
+
+async def _mcp_gather_context(final_question, norm_msgs, model, max_rounds, emit=None):
+    """Fase agentica: o próprio modelo decide e executa ferramentas MCP
+    (es_log_search_tool / chroma_policy_search_tool). NÃO usa reformulação por
+    LLM_MODEL_LIGHT — dispensa o modelo leve. Devolve (combined_messages, tools_usadas)
+    já com os resultados das ferramentas prontos para a síntese final em stream.
+
+    `emit(token)` (opcional) é chamado quando uma ferramenta vai ser acedida, para o
+    frontend mostrar em tempo real o passo ("A aceder à base do Elasticsearch", etc.).
+    Se a sessão MCP falhar, devolve só system+histórico (resposta degradada, sem tools).
+    """
+    system_ctx = CHAT_MCP_SYSTEM_PROMPT + f"\n\nHoje é {datetime.utcnow().isoformat()}Z."
+    combined_messages = [{"role": "system", "content": system_ctx}] + norm_msgs
+    ferramentas_usadas: list[str] = []
+
+    try:
+        async with streamablehttp_client(CHAT_MCP_URL) as (read_stream, write_stream, _):
+            async with MCPClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                mcp_tools = await session.list_tools()
+                print(f"[CHAT][MCP] Ferramentas: {[t.name for t in mcp_tools.tools]}", flush=True)
+                olama_tools = [_mcp_tool_to_ollama(t) for t in mcp_tools.tools]
+                overhead_tokens = int(len(json.dumps(olama_tools, default=str)) / CHARS_PER_TOKEN)
+
+                opcoes = {"num_ctx": CHAT_NUM_CTX}
+                limite_tokens = int(CHAT_NUM_CTX * CHAT_CTX_BUDGET_RATIO)
+
+                for ronda in range(1, max_rounds + 1):
+                    if _estimar_tokens(combined_messages, overhead_tokens) > limite_tokens:
+                        print(f"[CHAT][MCP] Orçamento de contexto atingido na ronda {ronda}.", flush=True)
+                        break
+
+                    response = ollama.chat(
+                        model=model,
+                        messages=combined_messages,
+                        stream=False,
+                        think=False,
+                        tools=olama_tools,
+                        options=opcoes,
+                    )
+                    tool_calls = getattr(response.message, "tool_calls", None)
+                    if not tool_calls:
+                        # Modelo já não quer ferramentas → a síntese final trata da resposta.
+                        break
+
+                    combined_messages.append(response.message)
+                    print(
+                        f"[CHAT][MCP] Ronda {ronda}: pesquisas {[tc.function.name for tc in tool_calls]}",
+                        flush=True,
+                    )
+                    for tool_call in tool_calls:
+                        tool_name = tool_call.function.name
+                        tool_args = tool_call.function.arguments or {}
+                        ferramentas_usadas.append(tool_name)
+                        if emit:
+                            emit(f"[[MCP_TOOL::{tool_name}]]")
+                        try:
+                            func_res = await session.call_tool(tool_name, tool_args)
+                            result = " ".join(
+                                f.text for f in func_res.content
+                                if isinstance(f, mcp.types.TextContent)
+                            ).strip()
+                        except Exception as tool_err:
+                            result = f"(erro na ferramenta: {tool_err})"
+                            print(f"[CHAT][MCP][WARN] Falha em {tool_name}: {tool_err}", flush=True)
+                        result = compactar_resultado_ferramenta(result)
+                        combined_messages.append({"role": "tool", "name": tool_name, "content": result})
+    except Exception as mcp_err:
+        print(f"[CHAT][MCP] Sessão MCP indisponível, sigo sem ferramentas: {mcp_err}", flush=True)
+
+    return combined_messages, ferramentas_usadas
+
+
+def query_rag_with_mcp_tools_stream(
     question: str,
-    time_from: str | None = None,
+    time_from: str | None = None,   # mantidos por compat de assinatura
     time_to: str | None = None,
-    messages: list[dict] | None = None,   # histórico do browser
+    messages: list[dict] | None = None,
     model: str = CHAT_LLM_MODEL,
     max_es_logs: int | None = None,
     max_chroma_chunks: int | None = None,
     hist_size: int = 12,
-    mcp_session: MCPClientSession = None,
     max_rounds: int = CHAT_MAX_ROUNDS,
 ):
+    """Chat agentico MCP com STREAMING para a web:
+      1) fase agentica (o modelo pivota via ferramentas MCP) — silenciosa, durante os 3 pontos;
+      2) síntese final em stream, com o raciocínio do Ollama (campo `message.thinking`)
+         embrulhado em <think>...</think> para o frontend mostrar a caixa "Processo de Pensamento",
+         seguido da resposta em markdown.
+    Dispensa o LLM_MODEL_LIGHT: é o próprio modelo que decide as pesquisas.
     """
-    Chat agentico com tools MCP (mesma filosofia do soc_investigator):
-      - loop multi-ronda em que o MODELO decide se pesquisa e o quê;
-      - resultados de ferramentas compactados antes de entrar no histórico (D4);
-      - orçamento de contexto explícito para evitar truncagem silenciosa (D3).
-    Os logs devolvidos pelo mcp_server já vêm no formato de linha compacta
-    (o mesmo do prompt de investigação), mantendo o prompt eficiente.
-    """
-
-    # Pergunta efetiva (se question vier vazio, tenta última do user)
     def _last_user_question(msgs):
         if not isinstance(msgs, list):
             return ""
@@ -1063,6 +488,9 @@ async def query_rag_with_mcp_tools(
         return ""
 
     final_question = (question or "").strip() or _last_user_question(messages)
+    if not final_question:
+        yield "Pergunta vazia."
+        return
 
     norm_msgs = []
     if isinstance(messages, list):
@@ -1071,143 +499,100 @@ async def query_rag_with_mcp_tools(
             content = (m.get("content") or "").lstrip("")
             if content:
                 norm_msgs.append({"role": role, "content": content})
-
-    # Garante que a última mensagem do histórico é a 'final_question' (do user)
     if not norm_msgs or norm_msgs[-1]["role"] != "user":
         norm_msgs.append({"role": "user", "content": final_question})
 
-    system_ctx = CHAT_MCP_SYSTEM_PROMPT + f"\n\nHoje é {datetime.utcnow().isoformat()}Z."
-    combined_messages = [{"role": "system", "content": system_ctx}] + norm_msgs
+    import threading
+    import queue as _queue
 
-    # ---- Descoberta das ferramentas MCP disponíveis ----
-    olama_tools = []
-    overhead_tokens = 0
-    if mcp_session is not None:
-        mcp_tools = await mcp_session.list_tools()
-        print(f"[INFO] [MCP SERVER] Available tools: {[t.name for t in mcp_tools.tools]}")
-        olama_tools = [_mcp_tool_to_ollama(t) for t in mcp_tools.tools]
-        overhead_tokens = int(len(json.dumps(olama_tools, default=str)) / CHARS_PER_TOKEN)
+    # A fase agentica é async (MCP) e a síntese final é sync (stream do Ollama). Para poder
+    # emitir estados ("A aceder ao Elasticsearch…") DURANTE a recolha, corremos tudo num
+    # thread com o seu próprio event loop e enviamos os pedaços por uma fila thread-safe;
+    # este gerador (síncrono, para o Flask) drena a fila e faz yield.
+    fila = _queue.Queue()
+    SENTINELA = object()
 
-    opcoes = {"num_ctx": CHAT_NUM_CTX}
-    limite_tokens = int(CHAT_NUM_CTX * CHAT_CTX_BUDGET_RATIO)
-    ferramentas_usadas: list[str] = []
-    metrics_prompt = _format_messages_for_metrics(combined_messages)
-
-    with LLMRunMetrics(
-        model=model,
-        prompt_text=metrics_prompt,
-        service="chat",
-        operation="mcp_agentic",
-        extra={"num_tools": len(olama_tools)},
-    ) as metrics:
-        for ronda in range(1, max_rounds + 1):
-            estimados = _estimar_tokens(combined_messages, overhead_tokens)
-            if estimados > limite_tokens:
-                print(
-                    f"[CHAT][CTX] Orçamento atingido (~{estimados} ≥ {limite_tokens} "
-                    f"de {CHAT_NUM_CTX} tokens). A forçar resposta final.",
-                    flush=True,
-                )
-                break
-
-            print(
-                f"[CHAT][Ronda {ronda}/{max_rounds}] {model} (~{estimados} tokens)...",
-                flush=True,
-            )
-            response = ollama.chat(
-                model=model,
-                messages=combined_messages,
-                stream=False,
-                think=False,
-                tools=olama_tools if mcp_session is not None else None,
-                options=opcoes,
-            )
-
-            tool_calls = getattr(response.message, "tool_calls", None)
-            if not tool_calls:
-                answer = delete_think(response.message.content or "")
-                metrics.set_response_text(answer)
-                metrics.extra["rounds"] = ronda
-                metrics.extra["tools_called"] = ",".join(ferramentas_usadas)
-                return answer
-
-            combined_messages.append(response.message)
-            print(
-                f"[CHAT] Pesquisas pedidas pelo modelo: "
-                f"{[tc.function.name for tc in tool_calls]}",
-                flush=True,
-            )
-
-            for tool_call in tool_calls:
-                tool_name = tool_call.function.name
-                tool_args = tool_call.function.arguments or {}
-                ferramentas_usadas.append(tool_name)
-                print(
-                    f"[CHAT]  → {tool_name}"
-                    f"({json.dumps(tool_args, ensure_ascii=False, default=str)[:200]})",
-                    flush=True,
-                )
-                try:
-                    func_res = await mcp_session.call_tool(tool_name, tool_args)
-                    result = " ".join(
-                        f.text
-                        for f in func_res.content
-                        if isinstance(f, mcp.types.TextContent)
-                    ).strip()
-                except Exception as tool_err:
-                    result = f"(erro na ferramenta: {tool_err})"
-                    print(f"[CHAT][WARN] Falha em {tool_name}: {tool_err}", flush=True)
-
-                # Compactação (D4): resultados volumosos não entram crus no histórico
-                result = compactar_resultado_ferramenta(result)
-                print(
-                    f"[CHAT]  ← {result[:200]}{'...' if len(result) > 200 else ''}",
-                    flush=True,
-                )
-                combined_messages.append(
-                    {"role": "tool", "name": tool_name, "content": result}
+    def _worker():
+        async def _run():
+            try:
+                combined_messages, ferramentas = await _mcp_gather_context(
+                    final_question, norm_msgs, model, max_rounds, emit=fila.put
                 )
 
-        # Máximo de rondas ou orçamento atingido — força resposta final sem tools
-        combined_messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "Responde AGORA à pergunta do utilizador com base na evidência "
-                    "já recolhida. Não chames mais ferramentas."
-                ),
-            }
-        )
-        response = ollama.chat(
-            model=model,
-            messages=combined_messages,
-            stream=False,
-            think=False,
-            options=opcoes,
-        )
-        answer = delete_think(response.message.content or "")
-        if not answer.strip():
-            # fallback: devolve os resultados das tools ao utilizador
-            answer = "Resultados das pesquisas:\n" + "\n----\n".join(
-                f'{m["name"]}:\n{m["content"]}'
-                for m in combined_messages
-                if isinstance(m, dict) and m.get("role") == "tool"
-            )
-        metrics.set_response_text(answer)
-        metrics.extra["rounds"] = max_rounds
-        metrics.extra["tools_called"] = ",".join(ferramentas_usadas)
-        return answer
+                # Síntese final: não passamos `tools=` (o modelo não pode chamar mais
+                # ferramentas), por isso NÃO injetamos nenhuma instrução "responde agora"
+                # — isso poluía o raciocínio (o modelo confundia-a com a pergunta do
+                # utilizador). Sintetiza diretamente sobre o histórico + resultados das tools.
+                combined_messages = list(combined_messages)
 
+                opcoes = {"num_ctx": CHAT_NUM_CTX}
+                metrics_prompt = _format_messages_for_metrics(combined_messages)
+                with LLMRunMetrics(
+                    model=model,
+                    prompt_text=metrics_prompt,
+                    service="chat",
+                    operation="mcp_agentic_stream",
+                    extra={"tools_called": ",".join(ferramentas)},
+                ) as metrics:
+                    answer_parts = []
+                    think_open = False
+                    think_closed = False
+                    try:
+                        stream = ollama.chat(
+                            model=model,
+                            messages=combined_messages,
+                            stream=True,
+                            think=True,
+                            options=opcoes,
+                        )
+                        for chunk in stream:
+                            msg = chunk.get("message") or {}
+                            thinking = msg.get("thinking")
+                            content = msg.get("content")
 
-def mcp_to_ollama(mcp_tool: MCPTool):
-    """
-    Convert an MCP tool into an Ollama tool.
-    """
+                            if thinking:
+                                if not think_open:
+                                    think_open = True
+                                    fila.put("<think>")
+                                fila.put(thinking)
 
-    tool = {
-        "name": mcp_tool.name,
-        "description": mcp_tool.description,
-        "parameters": mcp_tool.inputSchema,
-    }
+                            if content:
+                                if think_open and not think_closed:
+                                    think_closed = True
+                                    fila.put("</think>\n\n")
+                                answer_parts.append(content)
+                                fila.put(content)
 
-    return {"type": "function", "function": tool}
+                            if chunk.get("done"):
+                                if metrics:
+                                    metrics.set_ollama_stats(chunk)
+                                break
+
+                        if think_open and not think_closed:
+                            fila.put("</think>\n\n")
+
+                        if metrics:
+                            metrics.set_response_text("".join(answer_parts))
+                            metrics.extra["tools_called"] = ",".join(ferramentas)
+                            metrics.mark_success(True)
+                    except Exception as stream_err:
+                        print(f"[ERROR] mcp stream: {stream_err}", flush=True)
+                        if metrics:
+                            metrics.set_response_text(f"erro: {stream_err}")
+                            metrics.mark_success(False, str(stream_err))
+                        fila.put(f"\n❌ Erro ao contactar o LLM: {stream_err}\n")
+            except Exception as run_err:
+                print(f"[ERROR] worker MCP stream: {run_err}", flush=True)
+                fila.put(f"\n❌ Erro no chat MCP: {run_err}\n")
+            finally:
+                fila.put(SENTINELA)
+
+        asyncio.run(_run())
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    while True:
+        item = fila.get()
+        if item is SENTINELA:
+            break
+        yield item

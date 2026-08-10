@@ -30,7 +30,7 @@ from typing import Any, Dict, Iterable, Optional
 CSV_PATH_ENV = "LLM_METRICS_CSV_PATH"
 
 # Default location inside the repository. The directory is created on demand.
-DEFAULT_CSV_PATH = Path("metrics/llm_metrics.csv")
+DEFAULT_CSV_PATH = Path("logs/llm_metrics.csv")
 
 # Keys that are written in a fixed order to the CSV file. Additional metadata
 # is still stored (prefixed with ``meta_``) so that experiments can attach

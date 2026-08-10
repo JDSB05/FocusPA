@@ -49,16 +49,58 @@ def replace_patterns(text):
     return text
 
 
+# =============================================================================
+# LEITURA DA JANELA — dois regimes, escolhidos por variável de ambiente
+# =============================================================================
+# Os geradores deste projeto juntam os eventos com ';-;' (sem espaços): ver
+# scripts/modelo/gerar_janelas_lmd.py::DELIMITER e migracao/comum.py::SEP. O
+# split herdado do LogLLM original procura ' ;-; ' (com espaços), portanto NUNCA
+# separa: cada janela chega ao modelo como UMA linha, que o collator trunca em
+# max_content_len tokens. Medido: o modelo lê 6 dos 128 eventos no LMD e 4 no
+# OpTC, ou seja ~7 % do texto da janela.
+#
+# A ordem entre normalizar e separar também importa, e é um segundo defeito: o
+# padrão de caminho de ficheiro do replace_patterns aceita ';' dentro do grupo
+# `[^/\\\s\[\]]+`, logo engole o próprio delimitador e cola eventos vizinhos.
+# Normalizar em bloco e só depois separar reduz uma janela de 128 eventos do
+# OpTC a 2. Por isso o regime correto separa PRIMEIRO e normaliza cada evento.
+#
+# PORQUÊ um interruptor e não uma correção pura: o regime herdado produziu todos
+# os números publicados (F1 96,33 % no eval estático, a comparação com a Random
+# Forest, o leave-one-host-out). Mudá-lo em silêncio tornaria irreprodutível o
+# que está escrito. O comportamento por omissão fica, por isso, inalterado.
+#
+#   LOGLLM_JANELA_COMPLETA=1  -> lê a janela inteira (regime corrigido)
+#   (não definida)            -> comportamento herdado, prefixo de ~6 eventos
+JANELA_COMPLETA = os.environ.get("LOGLLM_JANELA_COMPLETA", "0").strip() in ("1", "true", "True")
+SEPARADOR = ";-;"
+
+
+def separar_janela(conteudo):
+    """Lista de eventos de uma janela, no regime ativo."""
+    if JANELA_COMPLETA:
+        return [replace_patterns(e) for e in str(conteudo).split(SEPARADOR)]
+    return replace_patterns(str(conteudo)).split(' ;-; ')
+
+
 class CustomDataset(Dataset):
     def __init__(self, file_path, drop_duplicates=False):
         df = pd.read_csv(file_path)
         print('Number of normal samples in original dataset: {}'.format((df['Label'].values==0).sum()))
         print('Number of anomalous samples in original dataset: {}'.format((df['Label'].values==1).sum()))
-        df['Content'] = df['Content'].apply(replace_patterns)
+        if not JANELA_COMPLETA:
+            df['Content'] = df['Content'].apply(replace_patterns)
         if drop_duplicates:
             df = df.drop_duplicates(subset='Content', keep='first')
         contents = df['Content'].values
-        self.sequences = np.array([content.split(' ;-; ') for content in contents], dtype=object)
+        if JANELA_COMPLETA:
+            self.sequences = np.array(
+                [[replace_patterns(e) for e in str(c).split(SEPARADOR)] for c in contents],
+                dtype=object)
+            print('[customDataset] LOGLLM_JANELA_COMPLETA=1 — mediana de {:.0f} '
+                  'eventos por janela'.format(np.median([len(s) for s in self.sequences])))
+        else:
+            self.sequences = np.array([content.split(' ;-; ') for content in contents], dtype=object)
         self.labels = df['Label'].values
         if drop_duplicates:
             print('Number of normal samples after dropping duplicates: {}'.format((self.labels==0).sum()))

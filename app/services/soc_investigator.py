@@ -175,6 +175,18 @@ def _assinatura_semantica(log: dict) -> tuple:
         _limpar_campo(log, "Details") or "",
         _limpar_campo(log, "DestinationPort") or "",
         _limpar_campo(log, "PipeName") or "",
+        # Atributos acrescentados a 2026-07-25 (ver formatar_grupos).
+        # NOTA: ImageLoaded NÃO entra na assinatura de propósito. Pô-lo aqui
+        # tornava cada DLL um grupo distinto e, em janelas dominadas por
+        # carregamentos (11% do corpus), triplicava a contagem de grupos
+        # (medido: 31 → 91). A visibilidade da DLL é garantida sem esse custo
+        # acumulando as DLLs distintas DENTRO do grupo (ver comprimir_janela):
+        # a compressão mantém-se e o modelo continua a ver todas.
+        _limpar_campo(log, "IntegrityLevel") or "",
+        # OriginalFileName só discrimina quando se refere ao executável (o caso
+        # do masquerading). Nos EventID 7 refere-se à DLL e duplicaria o efeito
+        # que se acabou de evitar: cada biblioteca voltaria a ser um grupo.
+        ("" if _limpar_campo(log, "ImageLoaded") else _limpar_campo(log, "OriginalFileName") or ""),
     )
 
 
@@ -202,6 +214,7 @@ def comprimir_janela(logs_raw: list) -> tuple[list, dict]:
                 "log": log,
                 "count": 0,
                 "es_ids": [],
+                "dlls": [],  # DLLs distintas do grupo (EventID 7)
                 "ts_inicio": _timestamp(log),
                 "ts_fim": _timestamp(log),
             }
@@ -210,6 +223,11 @@ def comprimir_janela(logs_raw: list) -> tuple[list, dict]:
         grupo["count"] += 1
         grupo["es_ids"].append(_es_id(log))
         grupo["ts_fim"] = _timestamp(log)
+        # Acumula as bibliotecas carregadas por este grupo. Preserva o sinal do
+        # DLL side-loading sem pagar o custo de as separar em grupos distintos.
+        dll = _limpar_campo(log, "ImageLoaded")
+        if dll and dll not in grupo["dlls"]:
+            grupo["dlls"].append(dll)
 
     index_map = {g["indice"]: g for g in grupos}
     return grupos, index_map
@@ -239,9 +257,42 @@ def formatar_grupos(grupos: list) -> str:
         image = _limpar_campo(log, "Image", "SourceImage")
         if image:
             detalhes.append(f"Image: {image}")
+        # Bibliotecas carregadas (EventID 7). Sem este campo o evento perde o
+        # seu conteúdo: 'Image' diz apenas QUEM carregou, não O QUÊ, e o
+        # DLL side-loading (T1574.002) era estruturalmente invisível. Todas as
+        # DLLs distintas do grupo são listadas (ver comprimir_janela), com
+        # limite: passados 6 nomes o valor marginal cai e o custo não.
+        dlls = g.get("dlls") or []
+        imgload = dlls[0] if dlls else None
+        if dlls:
+            assin = _limpar_campo(log, "SignatureStatus")
+            sufixo = ""
+            if assin and assin.lower() != "valid":
+                # Só se destaca o que é anómalo; assinatura válida é o normal
+                # e não merece gastar contexto.
+                sufixo = f" [assinatura: {assin}]"
+            mostrar = dlls[:6]
+            resto = f" (+{len(dlls) - 6})" if len(dlls) > 6 else ""
+            rotulo = "DLL" if len(dlls) == 1 else "DLLs"
+            detalhes.append(f"{rotulo}: {', '.join(mostrar)}{resto}{sufixo}")
         cmd = _limpar_campo(log, "CommandLine")
         if cmd:
             detalhes.append(f"Cmd: {cmd}")
+        # Nome original do ficheiro no cabeçalho PE. Só se difere do nome em
+        # disco: é exatamente essa divergência que denuncia masquerading
+        # (T1036.003), como mimikatz.exe renomeado para svchost.exe. Nos
+        # EventID 7 o campo refere-se à DLL carregada, não ao processo — sem
+        # esta distinção emitia-se redundância em todos os carregamentos
+        # normais ("NomeOriginal: dwmapi.dll" ao lado de "DLL: ...\dwmapi.dll").
+        original = _limpar_campo(log, "OriginalFileName")
+        referente = imgload or image
+        if original and referente and original.lower() != referente.rsplit("\\", 1)[-1].lower():
+            detalhes.append(f"NomeOriginal: {original}")
+        # Nível de integridade (EventID 1): distingue execução elevada de
+        # execução normal — sinal directo de elevação de privilégios.
+        integridade = _limpar_campo(log, "IntegrityLevel")
+        if integridade and integridade.lower() in ("high", "system"):
+            detalhes.append(f"Integridade: {integridade}")
         parent = _limpar_campo(log, "ParentImage")
         if parent:
             detalhes.append(f"Parent: {parent}")
@@ -254,9 +305,22 @@ def formatar_grupos(grupos: list) -> str:
         acesso = _limpar_campo(log, "GrantedAccess")
         if acesso:
             detalhes.append(f"Access: {acesso}")
+            # Pilha de chamadas do acesso (EventID 8/10): é o que distingue um
+            # acesso legítimo do sistema de um originado em código injetado
+            # (módulo UNKNOWN na pilha). Truncada — a cauda é repetitiva e o
+            # sinal está nos primeiros módulos.
+            pilha = _limpar_campo(log, "CallTrace")
+            if pilha:
+                marca = " [módulo desconhecido na pilha]" if "UNKNOWN" in pilha.upper() else ""
+                detalhes.append(f"CallTrace: {pilha[:160]}{marca}")
         dns = _limpar_campo(log, "QueryName")
         if dns:
             detalhes.append(f"DNS: {dns}")
+            # Resposta do DNS, não só a pergunta: sem ela não se vê para onde
+            # o nome resolveu (C2, IP interno, NXDOMAIN).
+            resposta = _limpar_campo(log, "QueryResults")
+            if resposta:
+                detalhes.append(f"DNSResposta: {resposta[:100]}")
         pipe = _limpar_campo(log, "PipeName")
         if pipe:
             detalhes.append(f"Pipe: {pipe}")

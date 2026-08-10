@@ -51,6 +51,36 @@
     color: #ffce54; background: rgba(240, 180, 20, 0.14); border: 1px solid rgba(240, 180, 20, 0.35);
     border-radius: 8px; padding: 12px 16px; margin-top: 16px; font-size: .85rem;
   }
+  /* --- Aviso de daemons em execução (instância única) --- */
+  .daemon-aviso {
+    margin-top: 16px; border-radius: 10px; padding: 14px 18px;
+    background: rgba(240, 180, 20, 0.12); border: 1px solid rgba(240, 180, 20, 0.4);
+  }
+  .daemon-aviso.critico {
+    background: rgba(231, 76, 60, 0.14); border-color: rgba(231, 76, 60, 0.5);
+  }
+  .daemon-aviso-cab { display: flex; align-items: center; gap: 10px; color: #ffce54; font-size: .98rem; }
+  .daemon-aviso.critico .daemon-aviso-cab { color: #ff6b5b; }
+  .daemon-aviso-txt { color: #cbd2dc; font-size: .85rem; margin: 8px 0 12px 0; line-height: 1.5; }
+  .daemon-proc {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    background: rgba(0,0,0,0.28); border: 1px solid var(--color-border1);
+    border-radius: 8px; padding: 10px 14px; margin-bottom: 8px;
+  }
+  .daemon-proc-meta { font-size: .84rem; color: #d1d5db; }
+  .daemon-proc-meta code { color: #00bfff; }
+  .daemon-proc-tag {
+    font-size: .72rem; padding: 2px 8px; border-radius: 999px; margin-left: 8px;
+    background: rgba(95,195,25,0.18); color: #8fd94f; border: 1px solid rgba(95,195,25,0.4);
+  }
+  .daemon-proc-tag.externo { background: rgba(231,76,60,0.18); color: #ff8b7d; border-color: rgba(231,76,60,0.45); }
+  .daemon-proc-sub { font-size: .78rem; color: #9da3ae; margin-top: 3px; }
+  .btn-proc-stop {
+    padding: 7px 14px; border: none; border-radius: 7px; cursor: pointer;
+    font-size: .82rem; font-weight: 600; color: #fff; background: #e74c3c; white-space: nowrap;
+  }
+  .btn-proc-stop:disabled { opacity: .5; cursor: wait; }
+  .daemon-aviso-vram { font-size: .8rem; color: #9da3ae; margin-top: 6px; }
 </style>
 
 <div class="settings-wrap page-fade">
@@ -74,6 +104,24 @@
       </button>
       <button id="btn-log" class="btn-daemon" style="background:#6b7280;">Ver log</button>
     </div>
+
+    <!-- Aviso de daemons em execução: cobre também os órfãos deixados por um
+         Ctrl+C no Flask e os lançados à mão na consola/IDE. -->
+    <div id="daemon-aviso" class="daemon-aviso" style="display:none;">
+      <div class="daemon-aviso-cab">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <strong id="daemon-aviso-titulo">Já existe um daemon a correr</strong>
+      </div>
+      <p class="daemon-aviso-txt">
+        Cada daemon carrega o LogLLM (~6,4&nbsp;GB de VRAM). Dois em simultâneo esgotam a
+        GPU e o Windows passa a servir os pesos da gemma a partir de RAM partilhada — o RCA
+        cai de ~26&nbsp;s para mais de uma hora por investigação <strong>sem gerar um único
+        erro no log</strong>. Decide o que fazer a cada um antes de arrancar outro.
+      </p>
+      <div id="daemon-aviso-lista"></div>
+      <div id="daemon-aviso-vram" class="daemon-aviso-vram"></div>
+    </div>
+
     <div id="daemon-log"></div>
   </div>
 
@@ -143,13 +191,102 @@
   let daemonAtivo = {{ 'true' if daemon.ativo else 'false' }};
   let logVisivel = false;
 
+  function fmtUptime(s) {
+    if (s === null || s === undefined) return '?';
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+  }
+
+  // Lista os daemons vivos e dá controlo individual sobre cada um. Um daemon
+  // "consola/IDE" não tem ficheiro-sentinela: só pode ser terminado à força,
+  // e nesse caso a sessão não produz resumo do auditor.
+  function renderAviso(estado) {
+    const caixa = document.getElementById('daemon-aviso');
+    const lista = document.getElementById('daemon-aviso-lista');
+    const daemons = estado.daemons || [];
+    if (!daemons.length) { caixa.style.display = 'none'; return; }
+
+    caixa.style.display = 'block';
+    caixa.className = 'daemon-aviso' + (daemons.length > 1 ? ' critico' : '');
+    document.getElementById('daemon-aviso-titulo').textContent = daemons.length > 1
+      ? `${daemons.length} daemons a correr em simultâneo — a GPU está sobrecarregada`
+      : 'Já existe um daemon de deteção a correr';
+
+    lista.innerHTML = daemons.map(d => {
+      const externo = d.origem === 'consola/IDE';
+      const nota = d.paragem_graciosa
+        ? 'Pode ser parado graciosamente (com resumo do auditor no log).'
+        : 'Sem ficheiro-sentinela — só pode ser terminado à força, sem resumo do auditor.';
+      return `
+        <div class="daemon-proc">
+          <div>
+            <div class="daemon-proc-meta">
+              <code>PID ${d.pid}</code>
+              <span class="daemon-proc-tag ${externo ? 'externo' : ''}">${d.origem}</span>
+              &nbsp;·&nbsp; ativo há ${fmtUptime(d.uptime_s)} &nbsp;·&nbsp; ${d.ram_mb} MB RAM
+            </div>
+            <div class="daemon-proc-sub">Desde ${d.iniciado_em || '?'}. ${nota}</div>
+          </div>
+          <button class="btn-proc-stop" data-pid="${d.pid}" data-gracioso="${d.paragem_graciosa}">
+            <i class="fa-solid fa-power-off"></i> Desligar este
+          </button>
+        </div>`;
+    }).join('');
+
+    const vram = document.getElementById('daemon-aviso-vram');
+    vram.textContent = (estado.vram_livre_mb !== null && estado.vram_livre_mb !== undefined)
+      ? `VRAM livre: ${estado.vram_livre_mb} MB. Abaixo de ~2000 MB o RCA degrada em silêncio.`
+      : '';
+
+    lista.querySelectorAll('.btn-proc-stop').forEach(btn => {
+      btn.addEventListener('click', () => confirmarPararPid(btn));
+    });
+  }
+
+  function confirmarPararPid(btn) {
+    const pid = btn.dataset.pid;
+    const gracioso = btn.dataset.gracioso === 'true';
+    showModal({
+      title: '<i class="fa-solid fa-power-off" style="color:#ffce54;"></i> Desligar daemon PID ' + pid,
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">
+               ${gracioso
+                 ? 'A paragem é graciosa: o daemon termina no fim do ciclo atual (até ~5 min) e grava o resumo do auditor no log.'
+                 : '<strong style="color:#ff8b7d;">Este daemon foi lançado fora da interface web</strong> e não responde ao pedido de paragem — vai ser terminado à força. A sessão não produzirá resumo do auditor e a fila de RCA é perdida.'}
+             </p>`,
+      actions: [
+        { label: 'Desligar PID ' + pid, onClick: () => executarPararPid(btn, pid) },
+        { label: 'Cancelar', onClick: () => {} }
+      ]
+    });
+  }
+
+  async function executarPararPid(btn, pid) {
+    btn.disabled = true;
+    btn.textContent = 'A desligar…';
+    try {
+      const res = await fetch('/settings/daemon/stop_pid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pid: Number(pid) })
+      });
+      const data = await res.json();
+      showFlashToast(data.ok ? 'sucesso' : 'erro', data.mensagem);
+      renderEstado(data.estado || {});
+    } catch (e) {
+      showFlashToast('erro', 'Falha na comunicação: ' + e);
+    }
+  }
+
   function renderEstado(estado) {
     daemonAtivo = !!estado.ativo;
     document.getElementById('daemon-dot').className = 'daemon-dot ' + (daemonAtivo ? 'on' : 'off');
     document.getElementById('daemon-estado').textContent = daemonAtivo ? 'A correr' : 'Parado';
-    document.getElementById('daemon-info').textContent = daemonAtivo ? '(PID ' + estado.pid + ')' : '';
+    document.getElementById('daemon-info').textContent = daemonAtivo
+      ? '(PID ' + estado.pid + (estado.adotado ? ' — não arrancado por esta sessão da web' : '') + ')'
+      : '';
     btnDaemon.textContent = daemonAtivo ? 'Desligar' : 'Ligar';
     btnDaemon.className = 'btn-daemon ' + (daemonAtivo ? 'stop' : 'start');
+    renderAviso(estado);
   }
 
   btnDaemon.addEventListener('click', () => {
@@ -164,19 +301,69 @@
     });
   });
 
-  async function executeToggleDaemon() {
+  async function executeToggleDaemon(forcar) {
     btnDaemon.disabled = true;
     btnDaemon.textContent = daemonAtivo ? 'A desligar…' : 'A ligar…';
     try {
-      const res = await fetch('/settings/daemon/' + (daemonAtivo ? 'stop' : 'start'), { method: 'POST' });
+      const url = daemonAtivo
+        ? '/settings/daemon/stop'
+        : '/settings/daemon/start' + (forcar ? '?forcar=1' : '');
+      const res = await fetch(url, { method: 'POST' });
       const data = await res.json();
+      if (data.conflito) {
+        renderEstado(data.estado || {});
+        mostrarConflito(data.daemons || []);
+        return;
+      }
       showFlashToast(data.ok ? 'sucesso' : 'erro', data.mensagem);
       renderEstado(data.estado || {});
     } catch (e) {
       showFlashToast('erro', 'Falha na comunicação: ' + e);
     } finally {
       btnDaemon.disabled = false;
+      btnDaemon.textContent = daemonAtivo ? 'Desligar' : 'Ligar';
     }
+  }
+
+  // Arranque bloqueado por conflito: perguntar o que fazer aos existentes.
+  function mostrarConflito(daemons) {
+    const linhas = daemons.map(d =>
+      `<li style="margin-bottom:6px;"><code style="color:#00bfff;">PID ${d.pid}</code>
+       — ${d.origem}, ativo há ${fmtUptime(d.uptime_s)}, ${d.ram_mb} MB RAM
+       ${d.paragem_graciosa ? '' : '<span style="color:#ff8b7d;"> (só termina à força)</span>'}</li>`
+    ).join('');
+    showModal({
+      title: '<i class="fa-solid fa-triangle-exclamation" style="color:#ffce54;"></i> Já existe um daemon a correr',
+      body: `<p style="color:#e0e0e0; font-size:0.9rem;">Não foi arrancado nenhum daemon novo. Estes já estão em execução:</p>
+             <ul style="color:#d1d5db; font-size:0.86rem; padding-left:20px; margin:10px 0;">${linhas}</ul>
+             <p style="color:#cbd2dc; font-size:0.84rem;">Cada daemon ocupa ~6,4&nbsp;GB de VRAM. Com dois em simultâneo o Windows
+             despeja os pesos da gemma para RAM partilhada e cada investigação RCA passa de ~26&nbsp;s
+             para mais de uma hora, <strong>sem qualquer erro no log</strong>. O que queres fazer?</p>`,
+      actions: [
+        { label: 'Desligar os existentes e arrancar', onClick: () => substituirDaemons(daemons) },
+        { label: 'Manter os existentes (não arrancar)', onClick: () => showFlashToast('info', 'Nenhum daemon novo foi arrancado.') },
+        { label: 'Arrancar mesmo assim (não recomendado)', onClick: () => executeToggleDaemon(true) }
+      ]
+    });
+  }
+
+  async function substituirDaemons(daemons) {
+    for (const d of daemons) {
+      try {
+        const res = await fetch('/settings/daemon/stop_pid', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pid: d.pid })
+        });
+        const data = await res.json();
+        showFlashToast(data.ok ? 'sucesso' : 'erro', data.mensagem);
+      } catch (e) {
+        showFlashToast('erro', `Falha ao parar o PID ${d.pid}: ${e}`);
+        return;
+      }
+    }
+    daemonAtivo = false;
+    await executeToggleDaemon();
   }
 
   btnLog.addEventListener('click', async () => {
@@ -197,6 +384,18 @@
     } catch (e) { /* silencioso */ }
   }
   setInterval(atualizarLog, 5000);
+
+  // Estado inicial (inclui daemons órfãos de sessões anteriores do Flask) e
+  // revarredura periódica, para o aviso aparecer mesmo sem abrir o log.
+  renderEstado({{ daemon|tojson }});
+  async function varrerDaemons() {
+    try {
+      const res = await fetch('/settings/daemon/scan');
+      const data = await res.json();
+      renderEstado(data.estado || {});
+    } catch (e) { /* silencioso */ }
+  }
+  setInterval(varrerDaemons, 15000);
 
   document.getElementById('env-form').addEventListener('submit', (ev) => {
     ev.preventDefault();

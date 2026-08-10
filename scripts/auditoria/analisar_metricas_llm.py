@@ -2,16 +2,16 @@
 """
 Auditoria das métricas de LLM (tarefa 5 de 18/07/2026).
 
-1) Resume o metrics/llm_metrics.csv por modelo/operação (chamadas, duração,
+1) Resume o logs/llm_metrics.csv por modelo/operação (chamadas, duração,
    tokens/s) e identifica a fonte dos tokens (estimativa vs contadores reais).
 2) Resume os tempos e contadores por ronda do flight recorder do RCA
-   (metrics/rca_debug/*.jsonl) — os contadores reais (eval_count, tokens/s)
+   (logs/rca_debug/*.jsonl) — os contadores reais (eval_count, tokens/s)
    só existem em registos gravados após a correção de 2026-07-18.
 3) VERIFICAÇÃO EMPÍRICA: faz uma chamada real ao Ollama e compara a estimativa
    tiktoken (cl100k_base, método antigo) com os contadores reais do Ollama
    (tokenizador do modelo, método novo) — quantifica o erro da métrica antiga.
 
-Uso: python scripts/analisar_metricas_llm.py [--sem-live] [--modelo qwen2.5:1.5b]
+Uso: python scripts/auditoria/analisar_metricas_llm.py [--sem-live] [--modelo qwen2.5:1.5b]
 """
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -22,9 +22,9 @@ import statistics as st
 from collections import defaultdict
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CSV_PATH = PROJECT_ROOT / "metrics" / "llm_metrics.csv"
-RCA_DIR = PROJECT_ROOT / "metrics" / "rca_debug"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+CSV_PATH = PROJECT_ROOT / "logs" / "llm_metrics.csv"
+RCA_DIR = PROJECT_ROOT / "logs" / "rca_debug"
 
 
 def _f(v):
@@ -36,7 +36,7 @@ def _f(v):
 
 def resumo_csv():
     print("=" * 74)
-    print(" [1] metrics/llm_metrics.csv — por modelo/operação")
+    print(" [1] logs/llm_metrics.csv — por modelo/operação")
     print("=" * 74)
     if not CSV_PATH.exists():
         print("(ficheiro não existe)")

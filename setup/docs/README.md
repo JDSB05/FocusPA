@@ -1,5 +1,7 @@
 # FOCUSPA SETUP - Guia Rápido
 
+[← README do projeto](../../README.md) · [scripts/](../../scripts/README.md) · [migracao/](../../migracao/README.md)
+
 ## 🚀 Como Começar
 
 ### Primeira Vez (Setup Completo)

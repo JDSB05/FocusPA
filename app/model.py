@@ -66,6 +66,10 @@ class Anomaly(db.Model):
     false_positive     = db.Column(db.Boolean, default=False, index=True)
     false_positive_at  = db.Column(db.DateTime, nullable=True)
     fp_source          = db.Column(db.String(20), nullable=True)  # 'rca' (automático) ou 'analyst' (manual)
+    # Anomalias de janela (log_id = win_*): o RCA não resolveu um es_id único, mas os
+    # logs reais da janela têm es_ids conhecidos na deteção. Guardamo-los aqui (JSON de
+    # lista) para o "Mostrar log bruto" ir buscar os documentos reais ao Elasticsearch.
+    window_es_ids      = db.Column(db.Text, nullable=True)
 
     investigations = db.relationship(
         "Investigation",

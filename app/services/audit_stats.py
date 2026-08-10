@@ -15,6 +15,7 @@ média do LogLLM, tempos médios por ciclo e por investigação, etc.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -46,6 +47,41 @@ _ROTULOS_VEREDICTO = {
     "rca_fp": "✗ falso alarme confirmado",
     None: "· sem verdade/pendente",
 }
+
+
+# window_id = "win_<host>_<hash8>" (por vezes com sufixo "_tail").
+_RE_HOST = re.compile(r"^win_(.+?)_[0-9a-f]{8}(?:_\w+)?$", re.IGNORECASE)
+
+
+def extrair_host(window_id: str | None) -> str:
+    """Host a partir do window_id. '?' quando o formato não é reconhecido.
+
+    A estratificação por host não é cosmética: nos hosts `attackrange` do LMD há
+    janelas 100% Label 1 que são só telemetria do Splunk Universal Forwarder
+    (decisão 6). Misturá-las com o host de referência faz o recall agregado do RCA
+    cair de ~97% para ~38% sem que nada tenha piorado — foi o que aconteceu na
+    sessão de 2026-07-24, e é por isso que este corte passou a fazer parte do
+    resumo em vez de viver em scripts ad-hoc.
+    """
+    if not window_id:
+        return "?"
+    m = _RE_HOST.match(str(window_id))
+    return m.group(1) if m else "?"
+
+
+def _novo_bucket() -> dict:
+    return {
+        # 1.º estágio (LogLLM)
+        "vp": 0, "fp": 0, "vn": 0, "fn": 0,
+        "vp_eors": 0, "fn_eors": 0, "vp_eoht": 0, "fn_eoht": 0,
+        # 2.º estágio (RCA)
+        "rca_vp": 0, "rca_fn": 0, "rca_vn": 0, "rca_fp": 0,
+        "rca_vp_eors": 0, "rca_fn_eors": 0, "rca_vp_eoht": 0, "rca_fn_eoht": 0,
+    }
+
+
+def _razao_pct(num: int, den: int) -> str:
+    return f"{num * 100 / den:6.2f}%" if den else "   n/a"
 
 
 def _fmt_s(segundos: float) -> str:
@@ -117,6 +153,10 @@ class AuditoriaGlobal:
     rca_vp_eoht: int = 0
     rca_fn_eoht: int = 0
 
+    # --- Estratificação por HOST (2026-07-24) ---
+    # As mesmas contagens acima, mas separadas por host. Ver extrair_host().
+    por_host: dict[str, dict] = field(default_factory=dict)
+
     inicio: float = field(default_factory=time.time)
 
     # ------------------------------------------------------------------
@@ -144,6 +184,35 @@ class AuditoriaGlobal:
         classificadas = vp + fp + vn + fn
         if classificadas > 0:
             self.exatidao_ciclos.append((vp + vn) / classificadas)
+
+    def _bucket(self, window_id: str | None) -> dict:
+        host = extrair_host(window_id)
+        if host not in self.por_host:
+            self.por_host[host] = _novo_bucket()
+        return self.por_host[host]
+
+    def registar_deteccao_janela(
+        self,
+        window_id: str | None,
+        label_real: int,
+        n_label1: int | None,
+        previu_anomalo: bool,
+    ) -> None:
+        """Classificação do LogLLM para UMA janela, atribuída ao seu host.
+
+        Complementa registar_classificacoes() (que agrega o ciclo inteiro e não
+        sabe de que host vem cada janela). Puramente aditivo: não altera nenhum
+        contador global, só alimenta o corte por host do resumo.
+        """
+        b = self._bucket(window_id)
+        if label_real == 1:
+            chave = "vp" if previu_anomalo else "fn"
+            if n_label1 is not None:
+                classe = "eors" if n_label1 > 0 else "eoht"
+                b[f"{chave}_{classe}"] += 1
+        else:
+            chave = "fp" if previu_anomalo else "vn"
+        b[chave] += 1
 
     def registar_ciclo(self, duracao: float, com_trafego: bool = False) -> None:
         self.ciclos += 1
@@ -225,6 +294,14 @@ class AuditoriaGlobal:
         else:
             categoria = "rca_fp" if confirma else "rca_vn"
         setattr(self, categoria, getattr(self, categoria) + 1)
+
+        # Mesmo veredicto, atribuído ao host da janela (corte do bloco [4]).
+        if window_id:
+            b = self._bucket(window_id)
+            b[categoria] += 1
+            if label_real == 1 and n_label1 is not None:
+                classe = "eors" if n_label1 > 0 else "eoht"
+                b[f"rca_{'vp' if confirma else 'fn'}_{classe}"] += 1
 
         # Anexa o veredicto ao registo por janela correspondente (o mais
         # recente sem veredicto — a investigação regista-se imediatamente antes).
@@ -379,7 +456,7 @@ class AuditoriaGlobal:
         """Tabela 'tempo por investigação' (uma linha por janela investigada).
 
         Sessões longas: mostra as 15 mais lentas (a lista completa fica sempre
-        no flight recorder metrics/rca_debug/*.jsonl).
+        no flight recorder logs/rca_debug/*.jsonl).
         """
         invs = self.investigacoes_janelas
         if not invs:
@@ -394,7 +471,7 @@ class AuditoriaGlobal:
             mostrar = sorted(invs, key=lambda i: i["duracao"], reverse=True)[:15]
             nota = (
                 f"     … 15 mais lentas de {len(invs)} "
-                f"(lista completa em metrics/rca_debug/*.jsonl)"
+                f"(lista completa em logs/rca_debug/*.jsonl)"
             )
         for inv in mostrar:
             wid = str(inv["window_id"])
@@ -407,6 +484,89 @@ class AuditoriaGlobal:
             )
         if nota:
             linhas.append(nota)
+        return linhas
+
+    def _nota_fn_sem_label1(self) -> list[str]:
+        """Quantos 'FN' do RCA não tinham um único evento de atacante.
+
+        Dispensar uma janela EoHT-only (só Label 2 = atividade ambiente do período
+        de ataque, tipo Windows Update ou OneDrive) não é perder um ataque: dentro
+        da janela não há nada de atacante para ver. Contá-las como FN afunda o
+        recall e leva a concluir que o RCA falha metade dos casos. Na sessão de
+        2026-07-24, 29 dos 31 FN do host de referência eram destas.
+        """
+        if not self.rca_fn:
+            return []
+        sem_l1 = self.rca_fn_eoht
+        if not sem_l1:
+            return []
+        pct = sem_l1 * 100 / self.rca_fn
+        return [
+            f"   Dos {self.rca_fn} FN, {sem_l1} ({pct:.1f}%) são janelas SEM qualquer evento "
+            f"Label 1 (EoHT-only):",
+            "     não há ação de atacante dentro da janela — dispensá-las é defensável.",
+            f"   FN com Label 1 presente: {self.rca_fn_eors}"
+            + ("  — ver bloco [4] antes de os tratar como falhas reais:" if self.rca_fn_eors else ""),
+            "     nos hosts attackrange a Label 1 marca telemetria do Splunk (decisão 6).",
+        ]
+
+    def _seccao_por_host(self, sec: str) -> list[str]:
+        """Métricas separadas por host — o corte que impede leituras erradas.
+
+        O agregado do RCA mistura hosts com qualidade de rotulagem muito diferente.
+        Sem este bloco, um recall agregado de 58% esconde 97% no host de referência
+        e ~21% em hosts cujas labels são telemetria do Splunk (decisão 6).
+        """
+        hosts = {h: b for h, b in self.por_host.items() if sum(b.values()) > 0}
+        if len(hosts) < 1:
+            return []
+
+        linhas = [
+            "",
+            sec,
+            " [4] MÉTRICAS POR HOST — o corte que o agregado esconde",
+            sec,
+            "   Os agregados acima somam hosts com fiabilidade de rotulagem diferente.",
+            "   Comparar sempre hosts entre si, nunca usar só o total.",
+        ]
+        # Host com mais janelas primeiro.
+        for host, b in sorted(hosts.items(), key=lambda kv: -sum(kv[1].values())):
+            det_tot = b["vp"] + b["fp"] + b["vn"] + b["fn"]
+            rca_tot = b["rca_vp"] + b["rca_fn"] + b["rca_vn"] + b["rca_fp"]
+            linhas += ["", f"   ── {host}"]
+            if det_tot:
+                p = _razao_pct(b["vp"], b["vp"] + b["fp"])
+                r = _razao_pct(b["vp"], b["vp"] + b["fn"])
+                linhas.append(
+                    f"      LogLLM   VP {b['vp']:4d}  FP {b['fp']:4d}  VN {b['vn']:4d}  FN {b['fn']:4d}"
+                    f"   | P {p}  R {r}"
+                )
+            if rca_tot:
+                p = _razao_pct(b["rca_vp"], b["rca_vp"] + b["rca_fp"])
+                r = _razao_pct(b["rca_vp"], b["rca_vp"] + b["rca_fn"])
+                linhas.append(
+                    f"      RCA      VP {b['rca_vp']:4d}  FN {b['rca_fn']:4d}  "
+                    f"VN {b['rca_vn']:4d}  FP {b['rca_fp']:4d}   | P {p}  R {r}"
+                )
+                eors_d = b["rca_vp_eors"] + b["rca_fn_eors"]
+                eoht_d = b["rca_vp_eoht"] + b["rca_fn_eoht"]
+                if eors_d:
+                    linhas.append(
+                        f"        EoRS (Label 1, ações do atacante) {b['rca_vp_eors']:4d}/{eors_d:<4d}"
+                        f" = {_razao_pct(b['rca_vp_eors'], eors_d)}   <- a métrica acionável"
+                    )
+                if eoht_d:
+                    linhas.append(
+                        f"        EoHT (Label 2, ambiente)          {b['rca_vp_eoht']:4d}/{eoht_d:<4d}"
+                        f" = {_razao_pct(b['rca_vp_eoht'], eoht_d)}"
+                    )
+                # Pipeline por host: ataques reais do host apanhados pelos DOIS estágios.
+                reais = b["rca_vp"] + b["rca_fn"] + b["fn"]
+                if reais:
+                    linhas.append(
+                        f"        Pipeline (deteção → RCA)          {b['rca_vp']:4d}/{reais:<4d}"
+                        f" = {_razao_pct(b['rca_vp'], reais)}"
+                    )
         return linhas
 
     def resumo(self) -> str:
@@ -468,6 +628,7 @@ class AuditoriaGlobal:
                 + f"   VN: {self.rca_vn:4d}   FP: {self.rca_fp:4d}",
                 "",
                 *self._bloco_metricas(self.precisao_rca, self.recall_rca, self.f1_rca, self.exatidao_rca),
+                *self._nota_fn_sem_label1(),
                 (
                     f"   Filtragem de FPs do LogLLM: {self.taxa_filtragem_fp * 100:.2f}%   "
                     f"(falsos alarmes travados no 2.º estágio)"
@@ -503,7 +664,10 @@ class AuditoriaGlobal:
                     f"= {self.recall_rca_eors * 100:6.2f}%   | pipeline {self.recall_global_eors * 100:6.2f}%",
                     f"     EoHT: RCA {self.rca_vp_eoht}/{self.rca_vp_eoht + self.rca_fn_eoht} "
                     f"= {self.recall_rca_eoht * 100:6.2f}%   | pipeline {self.recall_global_eoht * 100:6.2f}%",
+                    "     ⚠ Estes números somam TODOS os hosts. Ver o bloco [4]: o EoRS agregado",
+                    "       é dominado pelos hosts cujas labels são telemetria (decisão 6).",
                 ]
+            linhas += self._seccao_por_host(sec)
         if self.fn:
             linhas.append("")
             linhas.append(f"   ☠️  ATENÇÃO: {self.fn} ataque(s) real(is) NÃO detetado(s) pelo LogLLM (FN).")

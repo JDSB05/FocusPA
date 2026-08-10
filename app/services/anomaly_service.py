@@ -14,7 +14,7 @@ from torch.utils.data import DataLoader
 from app import app  # Instância do Flask
 from app.model import Anomaly, db
 from app.controllers.investigation_controller import auto_create_investigation
-from app.controllers.anomaly_controller import create_anomaly_core
+from app.controllers.anomaly_controller import create_anomaly_core, extract_log_metadata
 from app.utils.policy import build_policy_context_for_investigation
 from app.services.soc_investigator import (
     LLM_MODEL,
@@ -52,7 +52,7 @@ max_content_len = 100
 max_seq_len = 128
 batch_size = 4
 
-INTERVALO_MINUTOS = 5
+INTERVALO_MINUTOS = int(os.environ.get("ANOMALY_SCAN_INTERVAL_MINUTES", "5"))
 INDEX_NAME = "lmd-windows-logs-raw" # Índice de logs crus atualizado
 
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -60,8 +60,44 @@ logllm_path = str(PROJECT_ROOT / "app" / "LogLLM")
 if logllm_path not in sys.path:
     sys.path.insert(0, logllm_path)
 
-# Force line-buffered stdout for real-time daemon logs
-sys.stdout = open(sys.stdout.fileno(), mode='w', buffering=1, encoding='utf8', newline=None)
+import datetime
+
+class TimestampedStream:
+    """Wrapper para sys.stdout/sys.stderr que prefixa cada linha com timestamp ISO [YYYY-MM-DD HH:MM:SS]."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.at_line_start = True
+
+    def write(self, s):
+        if not s:
+            return 0
+        now_str = datetime.datetime.now().strftime("[%Y-%m-%d %H:%M:%S]")
+        out = []
+        for line in str(s).splitlines(keepends=True):
+            if self.at_line_start and line.strip():
+                out.append(f"{now_str} {line}")
+            else:
+                out.append(line)
+            self.at_line_start = line.endswith("\n")
+        
+        full_text = "".join(out)
+        self.stream.write(full_text)
+        self.stream.flush()
+        return len(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def fileno(self):
+        return self.stream.fileno()
+
+    def isatty(self):
+        return getattr(self.stream, 'isatty', lambda: False)()
+
+# Force line-buffered timestamped stdout/stderr for real-time daemon logs
+base_stdout = open(sys.stdout.fileno(), mode='w', buffering=1, encoding='utf8', newline=None)
+sys.stdout = TimestampedStream(base_stdout)
+sys.stderr = TimestampedStream(base_stdout)
 
 from model import LogLLM  # type: ignore
 from customDataset import CustomDataset, CustomCollator  # type: ignore
@@ -149,6 +185,22 @@ def criar_csv_temporario(janelas: list) -> str:
 # 3. INFERÊNCIA LOGLLM E AUDITORIA (Feedback Loop)
 # ==========================================
 
+def _log_mem_gpu(tag: str, reset_peak: bool = False) -> None:
+    """Log de VRAM do LogLLM (torch), guardado por FOCUSPA_MEM_DEBUG=1.
+    alloc = tensores vivos; reserved = retido pelo alocador do torch (aprox. o que o
+    SO/nvidia-smi 've'); peak = pico desde o ultimo reset. Instrumentacao para separar
+    o consumo do 1.º estagio — ver INSTRUCOES_GEMINI_RAM_VRAM.md."""
+    if os.environ.get("FOCUSPA_MEM_DEBUG") != "1" or not torch.cuda.is_available():
+        return
+    torch.cuda.synchronize()
+    alloc = torch.cuda.memory_allocated() / 1024 ** 2
+    reserv = torch.cuda.memory_reserved() / 1024 ** 2
+    peak = torch.cuda.max_memory_allocated() / 1024 ** 2
+    print(f"[MEM][LogLLM][{tag}] alloc={alloc:.0f}MB reserved={reserv:.0f}MB peak={peak:.0f}MB", flush=True)
+    if reset_peak:
+        torch.cuda.reset_peak_memory_stats()
+
+
 def inferir_anomalias(model, collator, janelas: list) -> list:
     temp_csv_path = criar_csv_temporario(janelas)
 
@@ -171,6 +223,7 @@ def inferir_anomalias(model, collator, janelas: list) -> list:
         # Estratificação por classe LMD (EoRS = Label 1; EoHT-only = só Label 2)
         vp_eors = fn_eors = vp_eoht = fn_eoht = 0
 
+        _log_mem_gpu("deteccao-inicio", reset_peak=True)
         with torch.no_grad():
             for batch_i in dataloader:
                 inputs = batch_i['inputs'].to(device)
@@ -217,6 +270,15 @@ def inferir_anomalias(model, collator, janelas: list) -> list:
                     match = re.search(r'normal|anomalous', text, re.IGNORECASE)
                     if match:
                         decisao_llm = match.group().lower()
+
+                        # Telemetria por host (bloco [4] do resumo). Só regista;
+                        # não influencia nenhuma decisão do pipeline.
+                        AUDITOR.registar_deteccao_janela(
+                            window_id=j_id,
+                            label_real=label_real,
+                            n_label1=n_label1,
+                            previu_anomalo=(decisao_llm == 'anomalous'),
+                        )
 
                         if decisao_llm == 'anomalous':
                             if label_real == 1:
@@ -269,6 +331,7 @@ def inferir_anomalias(model, collator, janelas: list) -> list:
             fn_eoht=fn_eoht,
         )
 
+        _log_mem_gpu("deteccao-fim")
         return anomalias
 
     finally:
@@ -282,11 +345,11 @@ def inferir_anomalias(model, collator, janelas: list) -> list:
 
 def gravar_debug_rca(registo: dict) -> None:
     """Flight recorder do RCA: grava cada investigação num JSONL diário em
-    metrics/rca_debug/ — janela vista pelo modelo (prompt), pesquisas MCP,
+    logs/rca_debug/ — janela vista pelo modelo (prompt), pesquisas MCP,
     resposta bruta, veredicto e verdade. Analisável com analisar_rca_debug.py.
     Nunca interrompe a produção em caso de falha."""
     try:
-        pasta = PROJECT_ROOT / "metrics" / "rca_debug"
+        pasta = PROJECT_ROOT / "logs" / "rca_debug"
         pasta.mkdir(parents=True, exist_ok=True)
         caminho = pasta / f"rca_{time.strftime('%Y%m%d')}.jsonl"
         with open(caminho, "a", encoding="utf-8") as fh:
@@ -325,6 +388,17 @@ def acionar_investigacao_avancada(window_id: str, sequencia_logs_raw: list, loop
         sequencia_logs_raw,
         policy_context=build_policy_context_for_investigation(),
     )
+
+    # es_ids reais de TODOS os logs desta janela (o index_map guarda-os por grupo).
+    # Persistimo-los na anomalia para o "Mostrar log bruto" reconstruir os documentos
+    # reais no Elasticsearch mesmo quando o RCA não fixa um es_id único (anomalia win_*).
+    import json as _json
+    _window_ids: list = []
+    for _g in (index_map or {}).values():
+        for _eid in (_g.get("es_ids") or []):
+            if _eid and _eid != "N/A" and _eid not in _window_ids:
+                _window_ids.append(_eid)
+    window_es_ids_json = _json.dumps(_window_ids) if _window_ids else None
 
     es_log_id_final = window_id
     severidade_final = "high"
@@ -411,6 +485,8 @@ def acionar_investigacao_avancada(window_id: str, sequencia_logs_raw: list, loop
     e_falso_positivo = (attack_detected is False)
 
     # PERSISTÊNCIA NA BASE DE DADOS
+    ext_user, ext_event_code = extract_log_metadata(sequencia_logs_raw)
+
     with app.app.app_context():
         try:
             anomaly_db = Anomaly.query.filter_by(log_id=str(es_log_id_final)).first()
@@ -420,13 +496,20 @@ def acionar_investigacao_avancada(window_id: str, sequencia_logs_raw: list, loop
                     source="LogLLM_Daemon",
                     description=descricao_curta,
                     severity=severidade_final,
-                    false_positive=e_falso_positivo
+                    false_positive=e_falso_positivo,
+                    window_es_ids=window_es_ids_json,
+                    user=ext_user,
+                    event_code=ext_event_code
                 )
                 _tag_fp = " [FALSO POSITIVO]" if e_falso_positivo else ""
                 print(f"[BD][INFO] Anomalia criada ({severidade_final.upper()}){_tag_fp} - ID: {anomaly_db.id} | Resumo: {descricao_curta}", flush=True)
-            elif e_falso_positivo and not anomaly_db.false_positive:
-                # Já existia (reprocessamento): atualiza a marcação de FP.
-                anomaly_db.mark_false_positive(source="rca")
+            else:
+                if not anomaly_db.user and ext_user:
+                    anomaly_db.user = ext_user
+                if not anomaly_db.event_code and ext_event_code:
+                    anomaly_db.event_code = ext_event_code
+                if e_falso_positivo and not anomaly_db.false_positive:
+                    anomaly_db.mark_false_positive(source="rca")
 
             policy_context = build_policy_context_for_investigation()
             inv_id = auto_create_investigation(
@@ -520,6 +603,25 @@ def _rca_worker(mcp_loop) -> None:
             FILA_RCA.task_done()
             break
         try:
+            # Identidade de conteúdo da janela (conjunto dos _id do ES). Serve para
+            # não repetir investigações já feitas na MESMA configuração de análise.
+            # Desligado por omissão: ver app/services/janela_registo.py.
+            from app.services import janela_registo as _jr
+            _cid = _jr.id_conteudo(
+                item.get("host") or (item["logs"][0].get("Computer") if item.get("logs") else None),
+                [l.get("es_id") for l in (item.get("logs") or []) if isinstance(l, dict)],
+            )
+            _anterior = _jr.ja_investigada(_cid) if _jr.skip_ativo() else None
+            if _anterior:
+                print(
+                    f"[RCA][SKIP] {item['window_id']}: conteúdo idêntico a "
+                    f"{_anterior['window_id']} (investigada em {_anterior['ts']}, "
+                    f"veredicto {_anterior.get('veredicto')}). "
+                    f"Desligar com RCA_SKIP_JANELAS_REPETIDAS=0.",
+                    flush=True,
+                )
+                continue  # o task_done() do finally é o único — não duplicar aqui
+
             acionar_investigacao_avancada(
                 item["window_id"], item["logs"],
                 loop=mcp_loop,
@@ -527,6 +629,7 @@ def _rca_worker(mcp_loop) -> None:
                 n_label1=item.get("n_label1"),
                 n_label2=item.get("n_label2"),
             )
+            _jr.registar(_cid, item["window_id"])
         except Exception as e:
             print(
                 f"[RCA][FILA][ERROR] Investigação de {item.get('window_id')} "
@@ -581,6 +684,7 @@ def iniciar_servico():
             model.Bert_tokenizer, max_seq_len=max_seq_len, max_content_len=max_content_len
         )
         print("[OK] Modelo LogLLM e Collator carregados com sucesso.\n", flush=True)
+        _log_mem_gpu("apos-carregar-modelo", reset_peak=True)
 
     except Exception as e:
         print(f"[FATAL] Falha no carregamento do modelo: {e}", flush=True)

@@ -6,7 +6,7 @@ relatório traz log (refs #n), causa raiz, mitigação (summary+steps) e
 alinhamento com as políticas ingeridas no Chroma.
 
 Requisitos: MCP server na :9400, Ollama com o modelo do RCA, GPU livre.
-Uso: python scripts/testar_rca_mitigacao.py
+Uso: python scripts/operacao/testar_rca_mitigacao.py
 """
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -15,7 +15,7 @@ import asyncio
 import json
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.services.soc_investigator import investigar_janela  # noqa: E402
@@ -81,7 +81,7 @@ async def main():
     for nome, ok in checks.items():
         print(f"  {'✔' if ok else '✘'} {nome}")
 
-    debug = PROJECT_ROOT / "metrics" / "teste_rca_mitigacao.json"
+    debug = PROJECT_ROOT / "logs" / "teste_rca_mitigacao.json"
     debug.write_text(json.dumps(resultado, ensure_ascii=False, indent=2, default=str),
                      encoding="utf-8")
     print(f"\n[+] Resultado completo em {debug}")

@@ -21,7 +21,8 @@ pandas>=1.5.0
 scikit-learn>=1.0.0       # eval.py (metricas)
 tqdm>=4.60.0
 numpy>=1.21.0
-psutil>=5.10.0            # usado apenas pelos .bat de diagnostico (setup/)
+psutil>=5.10.0            # guard de instancia unica do daemon + diagnostico de recursos
+pywin32>=305; sys_platform == "win32"   # win32pdh: VRAM por processo (o nvidia-smi nao da em WDDM)
 
 # Flask Application Stack (app/)
 flask>=3.0.0

@@ -1,7 +1,7 @@
 """
 analisar_rca_debug.py
 =====================
-Analisador do flight recorder do RCA (metrics/rca_debug/*.jsonl).
+Analisador do flight recorder do RCA (logs/rca_debug/*.jsonl).
 
 Cada investigação do daemon grava um registo completo: a janela que o modelo
 viu (prompt), as pesquisas MCP que fez (trace), a resposta bruta, o veredicto
@@ -23,8 +23,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-PASTA_DEBUG = PROJECT_ROOT / "metrics" / "rca_debug"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PASTA_DEBUG = PROJECT_ROOT / "logs" / "rca_debug"
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +212,7 @@ def exportar_csv(registos: list[dict], caminho: str) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Analisador do flight recorder do RCA")
-    ap.add_argument("ficheiros", nargs="*", help="JSONL específicos (default: metrics/rca_debug/*.jsonl)")
+    ap.add_argument("ficheiros", nargs="*", help="JSONL específicos (default: logs/rca_debug/*.jsonl)")
     ap.add_argument("--window", help="dump completo de uma investigação pelo window_id")
     ap.add_argument("--erros", type=int, default=10, help="máx. de erros a listar por tipo (default 10)")
     ap.add_argument("--csv", help="exportar tabela plana para CSV")

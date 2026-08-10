@@ -650,6 +650,77 @@
   }
 </script>
 
+  <script>
+  function cleanFloatNumbers(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(cleanFloatNumbers);
+    const cleaned = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (typeof v === 'string') {
+        const val = v.trim();
+        if (val.endsWith('.0') && /^-?\d+$/.test(val.slice(0, -2))) {
+          cleaned[k] = val.slice(0, -2);
+        } else {
+          cleaned[k] = v;
+        }
+      } else if (typeof v === 'number' && Number.isInteger(v)) {
+        cleaned[k] = v;
+      } else if (typeof v === 'object' && v !== null) {
+        cleaned[k] = cleanFloatNumbers(v);
+      } else {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
+  }
+
+  // Render partilhado do "Mostrar log bruto do Elasticsearch".
+  // Suporta um único documento (ID direto) ou a janela de deteção completa
+  // (várias linhas reais, para anomalias win_* que guardam window_es_ids).
+  function renderRawLogs(data, sanitizeText) {
+    const esc = sanitizeText || (s => String(s));
+    const rawLogs = (data.related_logs && data.related_logs.length) ? data.related_logs : [data.log];
+    const logs = rawLogs.map(cleanFloatNumbers);
+
+    const noticeHtml = data.notice ? `
+      <div style="background:rgba(0,191,255,0.1); border:1px solid rgba(0,191,255,0.3); padding:10px 12px; border-radius:8px; margin-bottom:8px; color:#00bfff; font-size:0.82rem;">
+        <i class="fa-solid fa-circle-info"></i> ${esc(data.notice)}
+      </div>` : '';
+
+    function summarize(d) {
+      const ts = d['@timestamp'] || d.SystemTime || d.timestamp || '';
+      let eid = (d.event && d.event.code) || (d.winlog && d.winlog.event_id) || d.EventID || d.event_id || '?';
+      eid = String(eid).endsWith('.0') ? String(parseInt(eid)) : String(eid);
+      let img = d.Image || (d.process && d.process.name) || d.CommandLine || '';
+      img = String(img).split('\\').pop();
+      const usr = d.User || (d.user && d.user.name) || '';
+      return `${ts} · EvID ${eid} · ${img}${usr ? ' · ' + usr : ''}`;
+    }
+
+    const preStyle = "background:#0a0e17; color:#5fc319; padding:12px; border-radius:8px; border:1px solid rgba(95,195,25,0.25); font-size:0.8rem; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; margin:0; white-space:pre-wrap; word-break:break-all;";
+
+    let logsHtml, headerLabel;
+    if (logs.length > 1) {
+      headerLabel = `<i class="fa-solid fa-layer-group"></i> Janela de Deteção — ${logs.length} logs reais do Elasticsearch`;
+      logsHtml = logs.map((d, i) => `
+        <details style="margin-bottom:6px; background:#0a0e17; border:1px solid rgba(95,195,25,0.2); border-radius:8px;">
+          <summary style="cursor:pointer; padding:8px 10px; color:#8fe04e; font-size:0.76rem; font-family:ui-monospace,Consolas,monospace; user-select:none;">#${i + 1} &nbsp; ${esc(summarize(d))}</summary>
+          <pre style="${preStyle} border:none; border-top:1px solid rgba(95,195,25,0.2); border-radius:0 0 8px 8px;">${esc(JSON.stringify(d, null, 2))}</pre>
+        </details>`).join('');
+    } else {
+      headerLabel = `<i class="fa-solid fa-database"></i> Telemetria Bruta do Elasticsearch (ID: ${esc((logs[0] && logs[0].es_id) || data.log_id)})`;
+      logsHtml = `<pre style="${preStyle}">${esc(JSON.stringify(logs[0], null, 2))}</pre>`;
+    }
+
+    return `${noticeHtml}
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+        <strong style="color:#8fe04e; font-size:0.85rem;">${headerLabel}</strong>
+        <span class="user-badge approved" style="font-size:0.72rem;">Índice: lmd-windows-logs-raw</span>
+      </div>
+      <div style="max-height:340px; overflow-y:auto;">${logsHtml}</div>`;
+  }
+  </script>
+
   {% block scripts %}
   {% endblock %}
 </body>

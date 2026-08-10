@@ -12,6 +12,7 @@ da interface web (página Configurações).
   Escrita SEMPRE em UTF-8 sem BOM (o dotenv lê BOM como chave fantasma).
 """
 
+import json
 import os
 import re
 import signal
@@ -22,7 +23,16 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 ENV_PATH = PROJECT_ROOT / "app" / ".env"
-LOG_DIR = PROJECT_ROOT / "metrics"
+LOG_DIR = PROJECT_ROOT / "logs" / "daemon"
+
+# Estado persistido em disco: o objeto _GestorDaemon vive na memória do Flask,
+# por isso um Ctrl+C na API perde a referência ao subprocesso — que continua
+# vivo (foi lançado em CREATE_NEW_PROCESS_GROUP). Sem isto, a página volta a
+# dizer "Parado" e deixa arrancar um segundo daemon: foi assim que se
+# acumularam 4 daemons em 2026-07-23, cada um com ~6,4 GB de VRAM, empurrando
+# a gemma para RAM partilhada (0,9 tok/s em vez de 187).
+STATE_PATH = LOG_DIR / "daemon_state.json"
+DAEMON_SCRIPT = "anomaly_service.py"
 
 # ==============================================================================
 # PARÂMETROS EDITÁVEIS NA INTERFACE (whitelist com explicações em PT-PT simples)
@@ -236,6 +246,15 @@ ENV_PARAMS = [
     {
         "category": "Daemon de Deteção de Anomalias",
         "category_icon": "fa-shield-halved",
+        "key": "ANOMALY_SCAN_INTERVAL_MINUTES",
+        "label": "Intervalo entre Ciclos de Deteção (minutos)",
+        "tipo": "int",
+        "default": "5",
+        "help": "Tempo de espera do daemon entre ciclos: quantos minutos aguarda antes de ir buscar o próximo lote de logs e correr a deteção. Padrão 5. Valores mais baixos = deteção mais frequente e mais carga.",
+    },
+    {
+        "category": "Daemon de Deteção de Anomalias",
+        "category_icon": "fa-shield-halved",
         "key": "LMD_WINDOW_OVERLAP",
         "label": "Sobreposição entre Janelas de Logs",
         "tipo": "str",
@@ -251,6 +270,25 @@ ENV_PARAMS = [
         "bool_style": "num",
         "default": "0",
         "help": "1 = Ao desligar o daemon, aguarda o fim das investigações na fila; 0 = encerra imediatamente.",
+    },
+    {
+        "category": "Daemon de Deteção de Anomalias",
+        "category_icon": "fa-shield-halved",
+        "key": "RCA_SKIP_JANELAS_REPETIDAS",
+        "label": "Não Repetir Investigações da Mesma Janela",
+        "tipo": "bool",
+        "bool_style": "num",
+        "default": "0",
+        "help": (
+            "1 = Salta a investigação quando a janela já foi investigada antes (identidade "
+            "pelo conjunto de IDs dos eventos no Elasticsearch, não pelo texto, para que "
+            "logs iguais por coincidência não sejam confundidos). Poupa muitos recursos: "
+            "medido em 2026-07-27, 80% das investigações eram repetições de conteúdo já "
+            "analisado. O salto NÃO se aplica se o modelo, o prompt ou os parâmetros de "
+            "investigação tiverem mudado — nesse caso a janela é reanalisada, porque o "
+            "resultado seria diferente. 0 = investiga sempre (útil para avaliar a "
+            "estabilidade do investigador com o mesmo conteúdo)."
+        ),
     },
 
     # --- CHAT RAG & POLÍTICAS ---
@@ -316,7 +354,7 @@ ENV_PARAMS = [
         "key": "LLM_METRICS_CSV_PATH",
         "label": "Caminho do Ficheiro de Métricas CSV",
         "tipo": "str",
-        "default": "metrics/llm_metrics.csv",
+        "default": "logs/llm_metrics.csv",
         "help": "Ficheiro onde são guardadas as métricas de tokens, latência e desempenho dos modelos LLM.",
     },
 ]
@@ -420,6 +458,155 @@ def gravar_env(novos: dict) -> tuple[bool, str]:
 
 
 # ==============================================================================
+# DETEÇÃO DE DAEMONS JÁ EM EXECUÇÃO (inclui órfãos de sessões anteriores)
+# ==============================================================================
+
+def _ler_estado_disco() -> dict:
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _gravar_estado_disco(dados: dict | None) -> None:
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        if dados is None:
+            STATE_PATH.unlink(missing_ok=True)
+        else:
+            STATE_PATH.write_text(json.dumps(dados, indent=2), encoding="utf-8")
+    except Exception:
+        pass  # nunca deixar o estado em disco derrubar o arranque/paragem
+
+
+def vram_livre_mb() -> int | None:
+    """VRAM livre segundo o nvidia-smi. None se não houver GPU/driver."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5,
+        )
+        return int(out.stdout.strip().splitlines()[0])
+    except Exception:
+        return None
+
+
+def _stopfile_do_processo(proc) -> str | None:
+    """Lê FOCUSPA_DAEMON_STOPFILE do ambiente do processo alvo.
+
+    Permite parar graciosamente (com resumo do auditor) um daemon lançado por
+    uma instância anterior do Flask, cujo caminho de sentinela já não está na
+    nossa memória. Em processos lançados à mão na consola não existe.
+    """
+    try:
+        return (proc.environ() or {}).get("FOCUSPA_DAEMON_STOPFILE") or None
+    except Exception:
+        return None  # acesso negado / processo já morto
+
+
+def detetar_daemons() -> list[dict]:
+    """Todos os processos a correr anomaly_service.py, venham de onde vierem.
+
+    Cobre os três casos observados: lançados pela web nesta sessão, lançados
+    pela web numa sessão anterior (órfãos de um Ctrl+C no Flask) e lançados à
+    mão na consola/IDE — estes últimos nunca apareceram na página.
+    """
+    try:
+        import psutil
+    except ImportError:
+        return []
+
+    estado = _ler_estado_disco()
+    pid_web = estado.get("pid")
+    encontrados = []
+    for proc in psutil.process_iter(["pid", "name", "cmdline", "create_time"]):
+        try:
+            cmdline = proc.info.get("cmdline") or []
+            if not any(DAEMON_SCRIPT in str(arg) for arg in cmdline):
+                continue
+            if proc.pid == os.getpid():
+                continue
+            criado = proc.info.get("create_time") or 0
+            stopfile = _stopfile_do_processo(proc)
+            encontrados.append({
+                "pid": proc.pid,
+                "uptime_s": int(time.time() - criado) if criado else None,
+                "iniciado_em": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(criado)) if criado else None,
+                "ram_mb": int(proc.memory_info().rss / (1024 * 1024)),
+                "origem": "web" if proc.pid == pid_web else ("web (sessão anterior)" if stopfile else "consola/IDE"),
+                "paragem_graciosa": bool(stopfile),
+                "log": estado.get("log") if proc.pid == pid_web else None,
+            })
+        except Exception:
+            continue  # processo morreu a meio da varredura, ou sem permissões
+    return sorted(encontrados, key=lambda d: d["pid"])
+
+
+def parar_pid(pid: int, timeout_s: int = 180) -> tuple[bool, str]:
+    """Pára um daemon pelo PID, mesmo que não tenha sido arrancado por nós.
+
+    Preferência pela paragem graciosa (ficheiro-sentinela → KeyboardInterrupt →
+    resumo do auditor no log). Sem sentinela — caso dos daemons lançados à mão
+    — só resta terminar, e a sessão fica sem resumo.
+    """
+    try:
+        import psutil
+    except ImportError:
+        return False, "psutil não está instalado — não é possível gerir daemons externos."
+
+    if pid <= 0:
+        return False, "PID inválido."  # pid 0 em CTRL_BREAK atingiria o próprio Flask
+    try:
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        _limpar_estado_se_for(pid)
+        return True, f"O daemon (PID {pid}) já não estava a correr."
+
+    if not any(DAEMON_SCRIPT in str(a) for a in (proc.cmdline() or [])):
+        return False, f"O PID {pid} não é um daemon de deteção — recusado por segurança."
+
+    stopfile = _stopfile_do_processo(proc)
+    gracioso = False
+    if stopfile:
+        try:
+            Path(stopfile).parent.mkdir(parents=True, exist_ok=True)
+            Path(stopfile).write_text("stop", encoding="utf-8")
+            gracioso = True
+        except Exception:
+            pass
+
+    try:
+        proc.wait(timeout=timeout_s if gracioso else 5)
+        msg = ("Daemon parado graciosamente (resumo do auditor no log)."
+               if gracioso else f"Daemon (PID {pid}) terminado.")
+    except psutil.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except psutil.TimeoutExpired:
+            proc.kill()
+        msg = (f"O daemon (PID {pid}) não respondeu ao pedido de paragem — "
+               "terminado à força (sessão sem resumo do auditor).")
+    finally:
+        if stopfile:
+            try:
+                Path(stopfile).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    _limpar_estado_se_for(pid)
+    livre = vram_livre_mb()
+    if livre is not None:
+        msg += f" VRAM livre agora: {livre} MB."
+    return True, msg
+
+
+def _limpar_estado_se_for(pid: int) -> None:
+    if _ler_estado_disco().get("pid") == pid:
+        _gravar_estado_disco(None)
+
+
+# ==============================================================================
 # DAEMON — arranque/paragem como subprocesso
 # ==============================================================================
 
@@ -434,24 +621,62 @@ class _GestorDaemon:
         return self.proc is not None and self.proc.poll() is None
 
     def estado(self) -> dict:
+        """Estado do daemon, reconciliado com o que está mesmo a correr no SO.
+
+        Não basta olhar para self.proc: após um Ctrl+C no Flask essa referência
+        desaparece mas o processo sobrevive. A varredura é a fonte de verdade.
+        """
+        vivos = detetar_daemons()
         if self.ativo():
             assert self.proc and self.iniciado_em
-            return {
+            base = {
                 "ativo": True,
                 "pid": self.proc.pid,
                 "uptime_s": int(time.time() - self.iniciado_em),
                 "log": str(self.log_path) if self.log_path else None,
             }
-        codigo = self.proc.poll() if self.proc else None
-        return {
-            "ativo": False,
-            "ultimo_exit_code": codigo,
-            "log": str(self.log_path) if self.log_path else None,
-        }
+        elif vivos:
+            # Órfão: não fomos nós que o lançámos (ou perdemos a referência),
+            # mas está a correr — mostrar como ativo em vez de convidar a
+            # arrancar um segundo.
+            principal = vivos[0]
+            base = {
+                "ativo": True,
+                "adotado": True,
+                "pid": principal["pid"],
+                "uptime_s": principal["uptime_s"],
+                "log": principal.get("log"),
+            }
+        else:
+            base = {
+                "ativo": False,
+                "ultimo_exit_code": self.proc.poll() if self.proc else None,
+                "log": str(self.log_path) if self.log_path else None,
+            }
+        base["daemons"] = vivos
+        base["n_daemons"] = len(vivos)
+        base["vram_livre_mb"] = vram_livre_mb()
+        return base
 
-    def iniciar(self) -> tuple[bool, str]:
+    def iniciar(self, forcar: bool = False) -> tuple[bool, str]:
         if self.ativo():
             return False, "O daemon já está a correr (gerido pela web)."
+
+        # Guarda de instância única: cada daemon carrega o LogLLM (~6,4 GB de
+        # VRAM). Um segundo em paralelo esgota a GPU e faz o WDDM derramar os
+        # pesos da gemma para RAM partilhada — o RCA passa de ~26 s para ~89
+        # min por investigação, sem UM único erro no log (medido 2026-07-23).
+        if not forcar:
+            vivos = detetar_daemons()
+            if vivos:
+                desc = "; ".join(
+                    f"PID {d['pid']} ({d['origem']}, desde {d['iniciado_em']})" for d in vivos
+                )
+                return False, (
+                    f"Já está {len(vivos)} daemon(s) de deteção a correr: {desc}. "
+                    "Desliga-o antes de arrancar outro — dois daemons em simultâneo "
+                    "esgotam a VRAM e degradam o RCA em silêncio."
+                )
 
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         self.log_path = LOG_DIR / f"daemon_web_{time.strftime('%Y%m%d_%H%M%S')}.log"
@@ -486,11 +711,23 @@ class _GestorDaemon:
             return False, f"Falha no arranque: {e}"
 
         self.iniciado_em = time.time()
+        _gravar_estado_disco({
+            "pid": self.proc.pid,
+            "log": str(self.log_path),
+            "stopfile": str(self.stop_file),
+            "iniciado_em": self.iniciado_em,
+        })
         return True, f"Daemon arrancado (PID {self.proc.pid}). Log: {self.log_path.name}"
 
     def parar(self, timeout_s: int | None = None) -> tuple[bool, str]:
         if not self.ativo():
-            return False, "O daemon não está a correr (ou não foi arrancado pela web)."
+            # Pode ser um órfão de uma sessão anterior do Flask: a referência
+            # em memória perdeu-se, mas o processo continua vivo.
+            vivos = detetar_daemons()
+            if vivos:
+                return parar_pid(vivos[0]["pid"])
+            _gravar_estado_disco(None)
+            return False, "O daemon não está a correr."
         assert self.proc
 
         if timeout_s is None:
@@ -523,6 +760,7 @@ class _GestorDaemon:
                 self.proc.kill()
             return True, "Daemon não respondeu dentro do prazo — terminado à força."
         finally:
+            _gravar_estado_disco(None)
             if self.stop_file is not None and self.stop_file.exists():
                 try:
                     self.stop_file.unlink()
@@ -530,6 +768,12 @@ class _GestorDaemon:
                     pass
 
     def tail_log(self, n_linhas: int = 60) -> str:
+        # Após um reinício do Flask não temos log_path em memória; usar o que
+        # ficou registado em disco pelo arranque anterior.
+        if not self.log_path:
+            registado = _ler_estado_disco().get("log")
+            if registado:
+                self.log_path = Path(registado)
         if not self.log_path or not self.log_path.exists():
             return ""
         try:

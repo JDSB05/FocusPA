@@ -168,7 +168,10 @@ chroma = chromadb.HttpClient(
 
 
 # Stateful server (maintains session state)
-mcp_server = FastMCP("StatefulServer", port=9400)
+# A porta vem do ambiente (default 9400, o de sempre) para ser possível ter uma
+# instância por índice: numa migração para outra organização, o RCA tem de pivotar
+# no índice DESSA empresa (ELASTICSEARCH_INDEX) sem perturbar o servidor do LMD.
+mcp_server = FastMCP("StatefulServer", port=int(os.environ.get("MCP_PORT", "9400")))
 
 # Add a simple tool to demonstrate the server (Exemplo do repo MCP)
 @mcp_server.tool()

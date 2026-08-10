@@ -211,8 +211,8 @@
                     
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; background:#111827; padding:14px; border-radius:10px; border:1px solid rgba(255,255,255,0.08); font-size:0.88rem;">
                         <div><strong style="color:#9da3ae;">ID Anomalia:</strong> <span style="color:#ffffff;">#${data.id}</span></div>
-                        <div><strong style="color:#9da3ae;">Event Code:</strong> <span style="color:#00bfff;">${data.event_code || '—'}</span></div>
-                        <div><strong style="color:#9da3ae;">Utilizador:</strong> <span style="color:#ffffff;">${data.user || '—'}</span></div>
+                        <div><strong style="color:#9da3ae;">Event Code:</strong> <span id="modal-event-${data.id}" style="color:#00bfff;">${data.event_code || '—'}</span></div>
+                        <div><strong style="color:#9da3ae;">Utilizador:</strong> <span id="modal-user-${data.id}" style="color:#ffffff;">${data.user || '—'}</span></div>
                         <div><strong style="color:#9da3ae;">Origem:</strong> <span style="color:#ffffff;">${data.source || '—'}</span></div>
                         <div style="grid-column: span 2;"><strong style="color:#9da3ae;">Timestamp:</strong> <span style="color:#e0e0e0;">${data.timestamp || '—'}</span></div>
                     </div>
@@ -263,19 +263,18 @@
             const data = await res.json();
 
             if (data.ok && data.log) {
-                const jsonStr = JSON.stringify(data.log, null, 2);
-                const noticeHtml = data.notice ? `
-                    <div style="background:rgba(255, 206, 84, 0.1); border:1px solid rgba(255, 206, 84, 0.3); padding:10px 12px; border-radius:8px; margin-bottom:8px; color:#ffce54; font-size:0.82rem;">
-                        <i class="fa-solid fa-triangle-exclamation"></i> ${sanitizeText(data.notice)}
-                    </div>` : '';
-                rawBox.innerHTML = `
-                    ${noticeHtml}
-                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-                        <strong style="color:#8fe04e; font-size:0.85rem;"><i class="fa-solid fa-database"></i> Telemetria Bruta do Elasticsearch (ID: ${sanitizeText(data.log.es_id || data.log_id)})</strong>
-                        <span class="user-badge approved" style="font-size:0.72rem;">Índice: lmd-windows-logs-raw</span>
-                    </div>
-                    <pre style="background:#0a0e17; color:#5fc319; padding:14px; border-radius:10px; border:1px solid rgba(95,195,25,0.3); font-size:0.82rem; font-family:ui-monospace, SFMono-Regular, Consolas, monospace; max-height:280px; overflow-y:auto; margin:0; white-space:pre-wrap; word-break:break-all;">${sanitizeText(jsonStr)}</pre>
-                `;
+                const rawUser = data.user || data.log.User || data.log.user || data.log.UserID || data.log.SourceUser;
+                const rawEvent = data.event_code || data.log.EventID || data.log.event_id || data.log.EventCode;
+                if (rawUser && String(rawUser).trim() !== '0' && String(rawUser).trim() !== '') {
+                    const uEl = document.getElementById(`modal-user-${anomalyId}`);
+                    if (uEl) uEl.textContent = rawUser;
+                }
+                if (rawEvent && String(rawEvent).trim() !== '0' && String(rawEvent).trim() !== '') {
+                    const evtVal = String(rawEvent).endsWith('.0') ? String(parseInt(rawEvent)) : String(rawEvent);
+                    const eEl = document.getElementById(`modal-event-${anomalyId}`);
+                    if (eEl) eEl.textContent = evtVal;
+                }
+                rawBox.innerHTML = renderRawLogs(data, sanitizeText);
             } else {
                 const fallbackStr = JSON.stringify(data.anomaly || data, null, 2);
                 rawBox.innerHTML = `

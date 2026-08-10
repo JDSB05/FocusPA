@@ -12,4 +12,8 @@ LMD/
 Meta-Llama-3-8b/
 bert-base-uncased/
 metrics/
+logs/
 __pycache__/
+analises/
+exp_mlm/
+saida_migracao_optc_corrigido/

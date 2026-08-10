@@ -55,7 +55,7 @@ import pandas as pd
 # =========================================================================
 # CONFIGURAÇÃO
 # =========================================================================
-PROJECT_ROOT = Path(__file__).resolve().parent.parent  # scripts/ -> raiz do projeto
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent  # scripts/<grupo>/ -> raiz do projeto
 ARQUIVO_LMD = PROJECT_ROOT / "LMD" / "LMD-2023 [2.3M Elements][Labelled]checked.csv"
 
 OUT_TRAIN = PROJECT_ROOT / "LMD" / "LMD_JANELAS_HOST_TRAIN.csv"

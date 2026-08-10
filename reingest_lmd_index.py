@@ -125,13 +125,23 @@ def diagnostico(es: Elasticsearch) -> None:
     )
 
 
+def _clean_val(v: str) -> str:
+    if not isinstance(v, str):
+        return v
+    val = v.strip()
+    if val.endswith(".0") and val[:-2].replace("-", "").isdigit():
+        return val[:-2]
+    return val
+
+
 def gerar_docs(caminho_csv: str, index_name: str):
+    print(f"[*] A ler {caminho_csv}...")
     csv.field_size_limit(2**31 - 1)
     with open(caminho_csv, newline="", encoding="utf-8", errors="replace") as fh:
         for n, row in enumerate(csv.DictReader(fh), 1):
             st = (row.get("SystemTime") or "").strip()
             doc = {
-                k: v.strip()
+                k: _clean_val(v)
                 for k, v in row.items()
                 if k and v is not None and v.strip() not in _VAZIOS
             }

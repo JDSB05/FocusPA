@@ -8,14 +8,14 @@ Depois testa a identificação de quebra de políticas: para cada cenário de
 ataque típico do LMD, pesquisa a coleção como o chroma_policy_search_tool
 faz e mostra a política devolvida.
 
-Uso:  python scripts/criar_politicas_seguranca.py [--apagar]
+Uso:  python scripts/operacao/criar_politicas_seguranca.py [--apagar]
 """
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
 
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 POLITICAS = {

@@ -37,8 +37,8 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PASTA_DEBUG = PROJECT_ROOT / "metrics" / "rca_debug"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PASTA_DEBUG = PROJECT_ROOT / "logs" / "rca_debug"
 print(f"[*] Pasta de métricas: {PASTA_DEBUG}")
 SEV_ATAQUE = {"medium", "high", "critical"}
 
@@ -141,9 +141,27 @@ def avaliar(r: dict) -> dict:
     out["cita_correlacao"] = bool(RE_CITA_CORRELACAO.search(rel)) if pivots else None
 
     # 4. CHECKLIST — sinais duros da janela mencionados no relatório
+    #
+    # Procurar só no BLOCO DE EVENTOS (a partir do primeiro '[#1]'), nunca no
+    # prompt inteiro: as instruções do prompt SOC dão exemplos literais de
+    # técnicas ("ex.: wevtutil clear-log"), e procurá-los no texto todo faz o
+    # sinal aparecer em 100% das janelas. Medido em 2026-07-24: 'wevtutil' casava
+    # em 589/589 prompts mas só em 75 blocos de eventos reais — o resultado era
+    # exigir ao relatório que falasse de algo que não estava na janela, e a
+    # cobertura do checklist afundava de forma artificial (14,5% vs 75,1% reais).
+    # Os outros 4 sinais não são afetados (casam sempre dentro dos eventos).
+    # Delimitar dos DOIS lados: há instruções antes ('ex.: wevtutil clear-log')
+    # e depois ('Comportamento malicioso claro (mimikatz, ...)') da lista.
+    _ini = prompt.find("[#1]")
+    _marcas = list(RE_INDICE_PROMPT.finditer(prompt))
+    if _ini >= 0 and _marcas:
+        _fim = prompt.find("\n\n", _marcas[-1].start())
+        eventos = prompt[_ini:_fim if _fim > 0 else len(prompt)]
+    else:
+        eventos = prompt
     presentes, cobertos = [], []
     for nome, rx_prompt, rx_rel in SINAIS_DUROS:
-        if rx_prompt.search(prompt):
+        if rx_prompt.search(eventos):
             presentes.append(nome)
             if rx_rel.search(rel):
                 cobertos.append(nome)
@@ -152,10 +170,29 @@ def avaliar(r: dict) -> dict:
     out["checklist_ok"] = (set(presentes) == set(cobertos)) if presentes else None
 
     # 5. TTPs MITRE — formato válido (Txxxx ou Txxxx.yyy)
+    #
+    # DENOMINADOR: só faz sentido exigir TTPs a quem CONFIRMOU um ataque. Um
+    # relatório que dispensa a janela como benigna não tem técnica nenhuma para
+    # mapear, e citar uma seria até errado. Medir sobre o total dava 41,3% e
+    # levava a crer que o modelo esquecia os TTPs em 6 de cada 10 casos; medido
+    # sobre os confirmados dá 99,9% (924/925 no replay de 2026-07-10/11). O 41,3%
+    # era artefacto do denominador, não uma falha do modelo.
+    #
+    # DOIS NÍVEIS, porque medem coisas diferentes e só um é sobre o relatório:
+    #   - cita_ttp        : TTPs no RELATÓRIO PERSISTIDO (o que o analista lê);
+    #   - ttp_no_modelo   : TTPs na RESPOSTA BRUTA do modelo (campo mitre_ttps do
+    #                       JSON) — mede a conformidade do modelo, não do produto.
+    # Medido em 2026-07-15/24 nos JSONL de 07-10/11: o modelo emite TTPs em
+    # 924/925 (99,9%) dos confirmados, mas só 836/925 (90,4%) chegam ao relatório
+    # renderizado. Os ~10% de diferença são perda no pós-processamento, não falha
+    # do modelo — e reportar 99,9% numa tabela sobre a qualidade dos RELATÓRIOS
+    # atribui ao produto final um mérito que é do output cru.
     ttps = RE_TTP.findall(rel + " " + titulo)
     mal = RE_TTP_MAL_FORMADO.findall(rel)
     out["cita_ttp"] = bool(ttps)
+    out["ttp_no_modelo"] = bool(RE_TTP.search(r.get("resposta_bruta") or ""))
     out["ttps_ok"] = not mal
+    out["confirma_ataque"] = (ad is True) if ad is not None else (sev in SEV_ATAQUE or causa is True)
 
     # 6. IDIOMA / FORMATO
     em_pt = bool(RE_PT.search(titulo)) or not RE_EN.search(titulo)
@@ -186,7 +223,12 @@ def imprimir_sumario(avaliacoes: list[dict], n_exemplos: int) -> None:
     com_sinais = [a for a in avaliacoes if a["checklist_ok"] is not None]
     checklist = [a for a in com_sinais if a["checklist_ok"]]
     pt = [a for a in avaliacoes if a["titulo_pt"]]
-    ttp = [a for a in avaliacoes if a["cita_ttp"]]
+    # TTPs: denominador = relatórios que confirmam ataque (ver avaliar()).
+    confirmados = [a for a in avaliacoes if a["confirma_ataque"]]
+    dispensados = [a for a in avaliacoes if not a["confirma_ataque"]]
+    ttp_conf = [a for a in confirmados if a["cita_ttp"]]
+    ttp_modelo = [a for a in confirmados if a["ttp_no_modelo"]]
+    ttp_disp = [a for a in dispensados if a["cita_ttp"]]
     ttp_ok = [a for a in avaliacoes if a["ttps_ok"]]
     uteis = [a for a in avaliacoes if a["tamanho_util"]]
 
@@ -217,9 +259,19 @@ def imprimir_sumario(avaliacoes: list[dict], n_exemplos: int) -> None:
     for nome in cnt_p:
         print(f"      · {nome:<12} mencionado em {cnt_c[nome]}/{cnt_p[nome]} ({100.0*cnt_c[nome]/cnt_p[nome]:.0f}%)")
     print()
-    print(" 5. TTPs MITRE")
-    print(f"    Relatórios que citam TTPs:              {pct(len(ttp), total)}  ({len(ttp)}/{total})")
+    print(" 5. TTPs MITRE   (denominador = relatórios que CONFIRMAM ataque)")
+    print(f"    No RELATÓRIO (o que o analista lê):     {pct(len(ttp_conf), len(confirmados))}"
+          f"  ({len(ttp_conf)}/{len(confirmados)})   <- qualidade do produto")
+    print(f"    Na resposta bruta do modelo:            {pct(len(ttp_modelo), len(confirmados))}"
+          f"  ({len(ttp_modelo)}/{len(confirmados)})   <- conformidade do modelo")
+    _perda = len(ttp_modelo) - len(ttp_conf)
+    if _perda > 0:
+        print(f"      → {_perda} relatórios perdem os TTPs no pós-processamento "
+              f"({100.0*_perda/len(confirmados):.1f}% dos confirmados)")
     print(f"    ... sem TTPs mal formados:              {pct(len(ttp_ok), total)}  ({len(ttp_ok)}/{total})")
+    print(f"    Dispensados que mencionam TTPs:         {pct(len(ttp_disp), len(dispensados))}"
+          f"  ({len(ttp_disp)}/{len(dispensados)})")
+    print("      (menções contextuais em janelas benignas; não são exigidas nem são erro)")
     print()
     print(" 6. IDIOMA E FORMATO")
     print(f"    Título em PT-PT:                        {pct(len(pt), total)}  ({len(pt)}/{total})")
@@ -260,7 +312,7 @@ def imprimir_sumario(avaliacoes: list[dict], n_exemplos: int) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Auditoria de qualidade dos relatórios RCA.")
-    ap.add_argument("ficheiros", nargs="*", help="JSONL específicos (default: metrics/rca_debug/*.jsonl)")
+    ap.add_argument("ficheiros", nargs="*", help="JSONL específicos (default: logs/rca_debug/*.jsonl)")
     ap.add_argument("--desde", default=None, help="só registos com timestamp >= este (ex.: '2026-07-11 00:40')")
     ap.add_argument("--exemplos", type=int, default=5, help="nº de piores casos a listar (0 = nenhum)")
     args = ap.parse_args()

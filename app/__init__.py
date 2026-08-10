@@ -58,7 +58,7 @@ def start_mcp_server_if_needed():
 
     import subprocess
     project_root = Path(__file__).resolve().parent.parent
-    log_dir = project_root / "metrics"
+    log_dir = project_root / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = open(log_dir / "mcp_server_autostart.log", "a", encoding="utf-8")
     env = dict(os.environ)
@@ -75,7 +75,7 @@ def start_mcp_server_if_needed():
         )
         os.environ["FOCUSPA_MCP_AUTOSPAWNED"] = "1"
         print(f"[INFO] MCP server arrancado automaticamente (PID {proc.pid}, porta {mcp_port}; "
-              f"log em metrics/mcp_server_autostart.log)")
+              f"log em logs/mcp_server_autostart.log)")
     except Exception as e:
         print(f"[WARNING] Falha no autostart do MCP server: {e}")
 
@@ -176,6 +176,7 @@ def create_app(config_class: type = Config) -> Flask:
                     "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS false_positive BOOLEAN DEFAULT FALSE",
                     "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS false_positive_at TIMESTAMP NULL",
                     "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS fp_source VARCHAR(20) NULL",
+                    "ALTER TABLE anomalies ADD COLUMN IF NOT EXISTS window_es_ids TEXT NULL",
                     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN DEFAULT FALSE",
                     "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'analyst'",
                 ):

@@ -150,7 +150,10 @@ def create_anomaly_from_log():
         doc = es.get(index=index, id=doc_id)
         src = doc.get("_source", {})
 
-        event_code = src.get("EventID", "-")
+        from .anomaly_controller import extract_log_metadata
+        extracted_user, extracted_event_code = extract_log_metadata(src)
+
+        event_code = extracted_event_code or src.get("EventID", "-")
         computer = src.get("Computer", "-")
         
         detalhe = src.get("CommandLine") or src.get("TargetObject") or src.get("TargetFilename") or src.get("Image") or "Sem detalhe visível"
@@ -163,6 +166,8 @@ def create_anomaly_from_log():
             description=safe_description,
             severity=severity,
             log_id=doc_id,
+            user=extracted_user,
+            event_code=extracted_event_code
         )
         db.session.add(anomaly)
         db.session.commit()

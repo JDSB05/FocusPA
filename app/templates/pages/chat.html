@@ -220,10 +220,107 @@
       opacity: 0.3;
     }
     40% {
-      transform: translateY(-6px) scale(1);
+      transform: scale(1);
       opacity: 1;
     }
   }
+
+  /* Estilos do Pensamento do Modelo (Thinking Process) */
+  .thinking-box {
+    background: rgba(0, 0, 0, 0.35);
+    border-left: 3px solid #00bfff;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    font-size: 0.8rem;
+    color: #9da3ae;
+    line-height: 1.4;
+  }
+
+  .thinking-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: #00bfff;
+    font-size: 0.78rem;
+    margin-bottom: 4px;
+  }
+
+  /* Cabeçalho clicável + colapso por defeito */
+  .thinking-header {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .thinking-header .chevron {
+    margin-left: auto;
+    font-size: 0.7rem;
+    transition: transform 0.2s ease;
+  }
+
+  .thinking-box.open .chevron {
+    transform: rotate(180deg);
+  }
+
+  .thinking-content {
+    white-space: pre-wrap;
+    font-style: italic;
+    opacity: 0.88;
+    display: none;             /* fechado por defeito */
+    margin-top: 6px;
+  }
+
+  .thinking-box.open .thinking-content {
+    display: block;            /* abre ao clicar */
+  }
+
+  /* Indicador "A pensar…" e passos do agente (acesso a ferramentas) */
+  .pensar-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #9da3ae;
+    font-size: 0.85rem;
+    font-style: italic;
+  }
+
+  .agent-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+
+  .agent-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: #9da3ae;
+  }
+
+  .agent-step.active { color: #00bfff; }
+  .agent-step.done { color: #5fc319; }
+  .agent-step .fa-circle-check { color: #5fc319; }
+
+  .think-dots {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .think-dots span {
+    width: 5px;
+    height: 5px;
+    background: #00bfff;
+    border-radius: 50%;
+    display: inline-block;
+    animation: typingBounce 1.4s infinite ease-in-out both;
+  }
+
+  .think-dots span:nth-child(1) { animation-delay: -0.32s; }
+  .think-dots span:nth-child(2) { animation-delay: -0.16s; }
 </style>
 {% endblock %}
 
@@ -294,6 +391,89 @@
   const RAG_MODEL_NAME = "{{ rag_model|default('gemma2:9b') }}";
   const MODEL_TAG_HTML = `<div class="message-model-tag"><i class="fa-solid fa-microchip"></i> ${RAG_MODEL_NAME}</div>`;
 
+  // Mapeia o nome da ferramenta MCP para um rótulo legível (indicador de acesso).
+  function toolLabel(name) {
+    const n = (name || '').toLowerCase();
+    if (n.includes('es_log') || n.includes('elastic')) return { icon: 'fa-database', text: 'A aceder à base do Elasticsearch' };
+    if (n.includes('chroma') || n.includes('polic')) return { icon: 'fa-file-shield', text: 'A consultar as políticas de segurança (Chroma)' };
+    if (n.includes('greet')) return { icon: 'fa-hand', text: 'A iniciar o assistente' };
+    return { icon: 'fa-gear', text: 'A executar ' + name };
+  }
+
+  // Remove os marcadores de estado e o bloco <think> — devolve só a resposta final limpa.
+  function extractAnswer(text) {
+    let t = (text || '').replace(/\[\[MCP_TOOL::.*?\]\]/g, '');
+    const ts = t.indexOf('<think>');
+    if (ts !== -1) {
+      const te = t.indexOf('</think>');
+      t = te !== -1 ? t.substring(te + 8) : t.substring(0, ts);
+    }
+    return t.trim();
+  }
+
+  // Constrói o HTML da mensagem do assistente a partir do texto acumulado do stream:
+  // passos de acesso a ferramentas + caixa de pensamento (fechada) + resposta em markdown.
+  function renderAssistantHTML(text) {
+    const steps = [];
+    const clean = (text || '').replace(/\[\[MCP_TOOL::(.*?)\]\]/g, (_, name) => { steps.push(name); return ''; });
+
+    let thinkText = '';
+    let answerText = clean;
+    let thinkingNow = false;
+    const ts = clean.indexOf('<think>');
+    const anyThink = ts !== -1;
+    if (anyThink) {
+      const te = clean.indexOf('</think>');
+      if (te !== -1) {
+        thinkText = clean.substring(ts + 7, te).trim();
+        answerText = clean.substring(te + 8).trim();
+      } else {
+        thinkText = clean.substring(ts + 7).trim();
+        answerText = '';
+        thinkingNow = true;
+      }
+    }
+    const hasAnswer = answerText.length > 0;
+
+    let html = '';
+
+    // Passos do agente (acesso ao Elasticsearch / Chroma)
+    if (steps.length) {
+      const done = anyThink || hasAnswer;
+      html += '<div class="agent-steps">';
+      steps.forEach((s, i) => {
+        const info = toolLabel(s);
+        const active = (i === steps.length - 1) && !done;
+        const ico = active ? 'fa-spinner fa-spin' : 'fa-circle-check';
+        html += `<div class="agent-step ${active ? 'active' : 'done'}"><i class="fa-solid ${ico}"></i><i class="fa-solid ${info.icon}"></i><span>${info.text}</span></div>`;
+      });
+      html += '</div>';
+    }
+
+    // Caixa de pensamento — FECHADA por defeito, abre ao clicar no cabeçalho
+    if (thinkText || thinkingNow) {
+      const label = hasAnswer ? 'Processo de Pensamento' : 'A pensar…';
+      const dots = hasAnswer ? '' : ' <span class="think-dots"><span></span><span></span><span></span></span>';
+      html += `<div class="thinking-box">
+        <div class="thinking-header" onclick="this.closest('.thinking-box').classList.toggle('open')">
+          <i class="fa-solid fa-brain"></i><span>${label}</span>${dots}
+          <i class="fa-solid fa-chevron-down chevron"></i>
+        </div>
+        <div class="thinking-content">${DOMPurify.sanitize(thinkText || '')}</div>
+      </div>`;
+    }
+
+    // Resposta final (markdown)
+    if (hasAnswer) {
+      html += `<div class="assistant-answer">${DOMPurify.sanitize(marked.parse(answerText))}</div>`;
+    } else if (!anyThink) {
+      // Ainda a preparar/pesquisar, antes de qualquer raciocínio → "A pensar…"
+      html += '<div class="pensar-inline"><span class="think-dots"><span></span><span></span><span></span></span> A pensar…</div>';
+    }
+
+    return html;
+  }
+
   const STORAGE_KEY = 'focuspa_chat_history_v1';
   const MAX_AGE_MS = 4 * 60 * 60 * 1000; // 4 Horas de validade (TTL)
 
@@ -330,11 +510,14 @@
         if (!m.content) return;
         const msgRow = addMessage(m.content, m.role === 'user' ? 'user' : 'assistant', false);
         if (m.role === 'assistant') {
-          const rendered = marked.parse(m.content || '');
           const bubble = msgRow.querySelector('.bubble');
-          if (bubble) bubble.innerHTML = DOMPurify.sanitize(rendered) + MODEL_TAG_HTML;
+          if (bubble) {
+            // Reidrata a partir do display (thinking + passos) para ficar igual ao ao vivo;
+            // cai no content limpo se for uma mensagem antiga sem display guardado.
+            bubble.innerHTML = renderAssistantHTML(m.display || m.content) + MODEL_TAG_HTML;
+          }
         }
-        history.push({ role: m.role, content: m.content });
+        history.push({ role: m.role, content: m.content, display: m.display });
       });
 
       if (window.hljs) hljs.highlightAll();
@@ -372,7 +555,7 @@
 
     if (sender === 'assistant') {
       if (showLoadingDots) {
-        bubble.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div>';
+        bubble.innerHTML = '<div class="pensar-inline"><span class="think-dots"><span></span><span></span><span></span></span> A pensar…</div>';
       } else {
         const pre = document.createElement('pre');
         pre.className = 'streaming';
@@ -424,7 +607,7 @@
       const response = await fetch('/rag', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, messages: history }),
+        body: JSON.stringify({ question, messages: history.map(m => ({ role: m.role, content: m.content })) }),
         signal: controller.signal
       });
 
@@ -438,36 +621,23 @@
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accum = '';
-      let hasStartedText = false;
-      let preElement = null;
 
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         const chunk = decoder.decode(value, { stream: true });
         accum += chunk;
-
-        if (!hasStartedText && accum.trim().length > 0) {
-          hasStartedText = true;
-          bubble.innerHTML = '';
-          preElement = document.createElement('pre');
-          preElement.className = 'streaming';
-          preElement.style.whiteSpace = 'pre-wrap';
-          preElement.style.margin = '0';
-          bubble.appendChild(preElement);
-        }
-
-        if (preElement) {
-          preElement.textContent = accum;
-          chatMessages.scrollTop = chatMessages.scrollHeight;
-        }
+        bubble.innerHTML = renderAssistantHTML(accum);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
       }
 
       if (accum.trim().length > 0) {
-        const rendered = marked.parse(accum || '');
-        bubble.innerHTML = DOMPurify.sanitize(rendered) + MODEL_TAG_HTML;
+        bubble.innerHTML = renderAssistantHTML(accum) + MODEL_TAG_HTML;
         if (window.hljs) hljs.highlightAll();
-        history.push({ role: 'assistant', content: accum });
+        // content = resposta limpa (contexto do modelo); display = stream completo
+        // (thinking + passos) para persistir e reidratar a bolha igual ao ao vivo.
+        const finalAnswer = extractAnswer(accum);
+        history.push({ role: 'assistant', content: finalAnswer || accum, display: accum });
         saveChatToStorage();
       } else {
         bubble.innerHTML = '<div style="color:#ffce54;"><i class="fa-solid fa-triangle-exclamation"></i> O serviço RAG não devolveu resposta.</div>';
@@ -503,6 +673,15 @@
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     await handleSendMessage();
+  });
+
+  // Botão Parar: durante o stream o botão passa a type="button" (não dispara o
+  // submit da form), por isso o clique tem de cancelar aqui explicitamente.
+  sendBtn.addEventListener('click', (e) => {
+    if (isStreaming) {
+      e.preventDefault();
+      cancelAnswer();
+    }
   });
 
   // Carrega histórico persistido na sessão ao inicializar a página
