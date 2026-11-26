@@ -8,7 +8,7 @@ logs (LMD-2023 dataset), with a Flask web interface.
 This is the prototype of my master's dissertation, *Cibersegurança na Administração
 Pública com Large Language Models* (Cybersecurity in Public Administration with Large
 Language Models), Master's in Computer Engineering, Escola Superior de Tecnologia e
-Gestão de Viseu (ESTGV), Polytechnic Institute of Viseu, 2026. It aims to reduce the
+Gestão de Viseu (ESTGV), Polytechnic University of Viseu, 2026. It aims to reduce the
 workload of security analysts in public bodies, which produce more logs than their
 teams can review. Every model runs locally, so no log leaves the organization.
 
@@ -405,7 +405,7 @@ python scripts/modelo/avaliar_checkpoint.py --modelo resultados_verificacao
 
 ## Author and citation
 
-**Jesús Manuel dos Santos Betancourt**, ESTGV, Polytechnic Institute of Viseu.
+**Jesús Manuel dos Santos Betancourt**, ESTGV, Polytechnic University of Viseu.
 Supervised by João Pedro Menoita Henriques and co-supervised by Filipe Manuel Simões
 Caldeira.
 
@@ -413,7 +413,7 @@ Caldeira.
 @mastersthesis{Betancourt2026,
   author = {Betancourt, Jes{\'u}s Manuel dos Santos},
   title  = {Ciberseguran{\c{c}}a na Administra{\c{c}}{\~a}o P{\'u}blica com Large Language Models},
-  school = {Escola Superior de Tecnologia e Gest{\~a}o de Viseu, Polit{\'e}cnico de Viseu},
+  school = {Escola Superior de Tecnologia e Gest{\~a}o de Viseu, Universidade Polit{\'e}cnica de Viseu},
   year   = {2026}
 }
 ```
