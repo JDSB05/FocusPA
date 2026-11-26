@@ -1,0 +1,79 @@
+% Architecture diagram for the README, adapted from Figure 4.1 of the dissertation.
+% Build: pdflatex architecture.tex && pdftocairo -svg architecture.pdf architecture.svg
+\documentclass[border=10pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, backgrounds}
+\definecolor{proc}{HTML}{EEF1F5}
+\definecolor{procline}{HTML}{5B6573}
+\definecolor{store}{HTML}{DCE8FB}
+\definecolor{storeline}{HTML}{2F5DA8}
+\definecolor{stageone}{HTML}{FFF6D6}
+\definecolor{stagetwo}{HTML}{E3F4E1}
+\begin{document}
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    fn/.style={draw=procline, line width=0.8pt, rounded corners=4pt, fill=proc, align=center,
+               minimum height=16mm, text width=32mm, inner sep=3pt},
+    st/.style={draw=storeline, line width=0.8pt, rounded corners=4pt, fill=store, align=center,
+               minimum height=16mm, text width=32mm, inner sep=3pt},
+    tech/.style={font=\sffamily\footnotesize\itshape, text=black!65},
+    seta/.style={-{Stealth[length=2.6mm]}, line width=0.9pt, black!75},
+    setad/.style={seta, dashed},
+    setap/.style={seta, dotted},
+    rot/.style={font=\sffamily\scriptsize\itshape, text=black!70},
+]
+\node[fn] (rec)  at (0,0)       {\textbf{Collection}\\[1pt]{\footnotesize\itshape\color{black!65} ingestion script}};
+\node[st] (idx)  at (4.4,0)     {\textbf{Indexing}\\[1pt]{\footnotesize\itshape\color{black!65} Elasticsearch}};
+\node[fn] (jan)  at (8.8,0)     {\textbf{Window building}\\[1pt]{\footnotesize\itshape\color{black!65} 128 events per host}};
+\node[fn] (det)  at (13.2,0)    {\textbf{Anomaly detection}\\[1pt]{\footnotesize\itshape\color{black!65} LogLLM: BERT +}\\{\footnotesize\itshape\color{black!65} Llama-3-8B (4-bit, LoRA)}};
+\node[st] (pol)  at (0,-3.2)    {\textbf{Security policies}\\[1pt]{\footnotesize\itshape\color{black!65} ChromaDB}};
+\node[fn] (pes)  at (4.4,-3.2)  {\textbf{Evidence search}\\[1pt]{\footnotesize\itshape\color{black!65} MCP server}};
+\node[fn] (inv)  at (8.8,-3.2)  {\textbf{Investigation}\\[1pt]{\footnotesize\itshape\color{black!65} gemma4:26b on Ollama}};
+\node[fn] (fila) at (13.2,-3.2) {\textbf{Queue management}\\[1pt]{\footnotesize\itshape\color{black!65} in-memory queue}};
+\node[fn] (apr)  at (4.4,-6.4)  {\textbf{Presentation}\\[1pt]{\footnotesize\itshape\color{black!65} Flask web interface}};
+\node[st] (per)  at (8.8,-6.4)  {\textbf{Data persistence}\\[1pt]{\footnotesize\itshape\color{black!65} PostgreSQL}};
+\node[fn] (aud)  at (13.2,-6.4) {\textbf{Auditing}\\[1pt]{\footnotesize\itshape\color{black!65} metrics and}\\{\footnotesize\itshape\color{black!65} JSONL flight recorder}};
+
+\begin{scope}[on background layer]
+\fill[white] (-2.3,2.5) rectangle (17.3,-7.9);
+\draw[draw=black!45, dashed, line width=0.7pt, rounded corners=6pt, fill=black!2]
+     (-1.95,2.05) -- (16.75,2.05) -- (16.75,-7.6) -- (2.35,-7.6) -- (2.35,-1.6) -- (-1.95,-1.6) -- cycle;
+\draw[draw=black!35, dashed, rounded corners=5pt, fill=stageone]
+     (6.75,1.6) -- (15.2,1.6) -- (15.2,-4.25) -- (11.35,-4.25) -- (11.35,-1.1) -- (6.85,-1.1) -- cycle;
+\draw[draw=black!35, dashed, rounded corners=5pt, fill=stagetwo]
+     (2.45,-2.15) rectangle (10.85,-4.65);
+\end{scope}
+\node[font=\sffamily\footnotesize\bfseries, anchor=north west, text=black!75] at (-1.85,2.0) {Framework components};
+\node[font=\sffamily\scriptsize\bfseries, anchor=north west, text=black!70] at (6.85,1.55) {Stage 1: detection};
+\node[font=\sffamily\scriptsize\bfseries, anchor=south west, text=black!70] at (2.55,-4.6) {Stage 2: investigation};
+
+\draw[seta] (rec) -- (idx);
+\draw[seta] (idx) -- (jan);
+\draw[seta] (jan) -- (det);
+\draw[seta] (det) -- node[rot, right] {anomalous} (fila);
+\draw[seta] (fila) -- (inv);
+\draw[seta, {Stealth[length=2.6mm]}-{Stealth[length=2.6mm]}] (inv) -- (pes);
+\draw[seta] (pol) -- (pes);
+\draw[seta] ([xshift=-4mm]inv.south) -- node[rot, left, pos=0.6] {report} ([xshift=-4mm]per.north);
+\draw[seta] (per) -- (apr);
+\draw[setad] (pes) -- node[rot, right, align=left] {events outside\\the window} (idx);
+\draw[setap] (det.east) -- node[rot, above, pos=0.45] {decisions} ++(1.4,0) |- (aud.east);
+\draw[setap] ([xshift=9mm]inv.south) -- ++(0,-0.95) -| node[rot, above, pos=0.25] {verdicts} (aud.north);
+
+% legend
+\begin{scope}[shift={(-1.95,-8.35)}]
+\node[fn, minimum height=5mm, text width=6mm, anchor=west] (l1) at (0,0) {};
+\node[anchor=west, font=\sffamily\scriptsize] at (l1.east) {processes data};
+\node[st, minimum height=5mm, text width=6mm, anchor=west] (l2) at (3.2,0) {};
+\node[anchor=west, font=\sffamily\scriptsize] at (l2.east) {stores data};
+\draw[seta] (6.0,0) -- ++(0.9,0) node[anchor=west, font=\sffamily\scriptsize, text=black] {data flow};
+\draw[setad] (8.6,0) -- ++(0.9,0) node[anchor=west, font=\sffamily\scriptsize, text=black] {pivot search over the whole log store};
+\draw[setap] (14.0,0) -- ++(0.9,0) node[anchor=west, font=\sffamily\scriptsize, text=black] {audit trail};
+\end{scope}
+\begin{scope}[on background layer]
+\fill[white] (-2.3,-7.9) rectangle (17.3,-8.9);
+\end{scope}
+\end{tikzpicture}
+\end{document}
