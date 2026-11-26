@@ -5,6 +5,13 @@
 A two-stage SOC pipeline that detects and investigates anomalies in Windows Sysmon
 logs (LMD-2023 dataset), with a Flask web interface.
 
+This is the prototype of my master's dissertation, *Cibersegurança na Administração
+Pública com Large Language Models* (Cybersecurity in Public Administration with Large
+Language Models), Master's in Computer Engineering, Escola Superior de Tecnologia e
+Gestão de Viseu (ESTGV), Polytechnic Institute of Viseu, 2026. It aims to reduce the
+workload of security analysts in public bodies, which produce more logs than their
+teams can review. Every model runs locally, so no log leaves the organization.
+
 <p align="center">
   <img src="docs/img/architecture.svg" alt="Architecture: the ten framework components, the two stages and the technology behind each component" width="100%">
 </p>
@@ -23,8 +30,42 @@ logs (LMD-2023 dataset), with a Flask web interface.
 Both models share a single 32 GB GPU: LogLLM ~6.7 GB (NF4) +
 gemma4:26b **22.2 GB measured at runtime** (the nominal weight size, ~18 GB,
 excludes the key/value cache and the buffers). The real headroom is ~1.6 GB.
-See the pitfalls at the end of this file, because it is easy to exceed it without
+See [docs/PITFALLS.md](docs/PITFALLS.md), because it is easy to exceed it without
 noticing.
+
+---
+
+## Results
+
+Measured on the LMD-2023 dataset. The full protocol and discussion are in the
+dissertation.
+
+| What | Result |
+|---|---|
+| Detector on the fixed test set (5,160 windows) | **F1 96.3%** for the anomalous class, specificity 98.9% |
+| 4-bit quantization of the detector | F1 within 0.04 points of 16-bit, with 60% less memory (6.7 GB instead of 16.7 GB) |
+| Investigator on real attacker actions (reference machine) | **97.2%** confirmed (69 of 71 windows) |
+| Precision of the investigator's confirmations | 87.5% measured; **99.7%** after auditing the dataset's labelling errors |
+| References to events in the forensic reports | **0.6%** point to an event that does not exist (29 of 4,694) |
+| Continuous run (6 h 45 min, 739 investigations) | 1.7 s per detection cycle and 26.1 s per investigation; the queue never grew |
+
+One result is negative, and it matters: trained on LMD-2023, the detector does not
+generalize to a machine it never saw (leave-one-host-out). The
+[migration section](#migrating-to-a-new-organization) explains the cause and the
+retraining process designed for it.
+
+## Tested hardware
+
+| Component | Specification |
+|---|---|
+| CPU | Intel Core Ultra 9 285K |
+| RAM | 64 GB DDR5 |
+| GPU | NVIDIA RTX 5090, 32 GB VRAM |
+| Operating system | Windows Server 2025 |
+
+The two models run together on the same GPU and use about 29 GB of VRAM. With less
+than ~30 GB they do not fit together: the investigator's model would have to be
+smaller, or run on a second GPU.
 
 ---
 
@@ -40,6 +81,7 @@ and the working documents are in `analises/`. These documents are written in Por
 | **[migracao/README.md](migracao/README.md)** | How to adapt the system to a new organization, with one command |
 | **[migracao/exemplo_relatorio.md](migracao/exemplo_relatorio.md)** | A real example of the migration output, to see the format before running it |
 | **[analises/README.md](analises/README.md)** | Measured results of the migration runs |
+| **[docs/PITFALLS.md](docs/PITFALLS.md)** | Problems that fail silently, and how to avoid them (in English) |
 
 The `README.md` files inside `Meta-Llama-3-8B/`, `bert-base-uncased/`,
 `app/LogLLM/` and `app/windows_dataset/*/` are third-party or auto-generated model
@@ -345,61 +387,46 @@ python scripts/modelo/avaliar_checkpoint.py --modelo resultados_verificacao
 
 ---
 
-## Known pitfalls
-
-All of these were hit for real, and none of them produces a visible error. That is why
-they are listed here.
-
-**Never run `python app/LogLLM/train.py` directly.** Its main block overwrites the
-production adapters **and** `test_lmd_split.csv`, that is, the model and the test split
-on which everything was measured. Use the two scripts from the previous section, which
-write to another folder and refuse `resultados_lmd_final` as a destination.
-
-**Two daemons at the same time silently destroy performance.** Each one loads LogLLM
-(~6.7 GB); with gemma at 22.2 GB, the request exceeds 32 GB and the WDDM driver moves
-part of the weights to shared RAM. Measured: generation dropped from 186.7 to **0.9
-tok/s**, and an investigation went from 26 s to **89 minutes**, with zero errors in the
-log. Ollama's `/api/ps` **lies** (it reports the requested allocation). The reliable
-signal is `(Get-Counter '\GPU Process Memory(*)\Shared Usage')`: if `llama-server` has
-anything above zero, it is already degraded. The `/settings` page has a single-instance
-guard and detects orphaned processes.
-
-**Ollama does not release VRAM on request.** Neither `keep_alive: 0` nor `ollama stop`
-frees `llama-server.exe`, which starts again. To free the GPU before training you have
-to terminate `ollama.exe`, `ollama app.exe` and `llama-server.exe`, and restore the
-service afterwards.
-
-**`eval.py` crashes on the Windows console** with `UnicodeEncodeError`: there is an
-emoji in a `print` and the console is cp1252. Run it with
-`PYTHONUTF8=1 PYTHONIOENCODING=utf-8`. The same applies to any script with accents or
-symbols.
-
-**The `.env` file does not tolerate a BOM.** PowerShell 5.1's `Out-File`/`Set-Content`
-writes a BOM even with `-Encoding utf8`, and the `.env` reader treats it as part of the
-first key. Edit it with `[IO.File]::WriteAllText` or through the `/settings` page.
-
-**Files with `[` and `]` in their name** (the LMD CSVs) require `-LiteralPath` in
-`Test-Path`/`Remove-Item`.
-
-**Sessions that cross midnight** are split across two flight recorder JSONL files. Any
-analysis has to read both.
-
-**In short tests**, set `RCA_DRAIN_ON_EXIT=1` before Ctrl+C. Otherwise the
-investigations left in the queue count as failures and the summary's recall is
-penalized for no reason.
-
----
-
 ## Hardware/VRAM notes
 
 - LogLLM's Llama-3-8B loads in **4-bit NF4** (`app/LogLLM/model.py`). Its quality was
   validated as identical to fp16 (F1 96.3%) with ~6.7 GB instead of ~16.7 GB. Without
   quantization, the two models would not fit on the same GPU.
 - The real headroom is **~1.6 GB**: beyond that, the WDDM driver spills into shared
-  RAM and RCA generation degrades silently (see the pitfalls).
+  RAM and RCA generation degrades silently (see [docs/PITFALLS.md](docs/PITFALLS.md)).
 - A single RCA worker is deliberate: it preserves chronological order and avoids two
   concurrent generations on the same Ollama instance (slower than running them in
   series).
 - `python scripts/operacao/diagnostico_ram_vram.py` monitors RAM and VRAM **per
   process** (through Windows counters, not `nvidia-smi`, which does not report them
   under WDDM) and detects spills and duplicate daemons.
+
+---
+
+## Author and citation
+
+**Jesús Manuel dos Santos Betancourt**, ESTGV, Polytechnic Institute of Viseu.
+Supervised by João Pedro Menoita Henriques and co-supervised by Filipe Manuel Simões
+Caldeira.
+
+```bibtex
+@mastersthesis{Betancourt2026,
+  author = {Betancourt, Jes{\'u}s Manuel dos Santos},
+  title  = {Ciberseguran{\c{c}}a na Administra{\c{c}}{\~a}o P{\'u}blica com Large Language Models},
+  school = {Escola Superior de Tecnologia e Gest{\~a}o de Viseu, Polit{\'e}cnico de Viseu},
+  year   = {2026}
+}
+```
+
+This work builds on:
+
+- **LMD-2023**: C. Smiliotopoulos, G. Kambourakis and K. Barbatsalou, *On the detection
+  of lateral movement through supervised machine learning and an open-source tool to
+  create turnkey datasets from Sysmon logs*, International Journal of Information
+  Security, 22, 1893-1919, 2023. DOI 10.1007/s10207-023-00725-8.
+- **LogLLM**: W. Guan, J. Cao, S. Qian, J. Gao and C. Ouyang, *LogLLM: Log-based
+  Anomaly Detection Using Large Language Models*, arXiv:2411.08561, 2024. The detector adapts its
+  reference implementation (MIT license).
+
+The model weights (Meta-Llama-3-8B, bert-base-uncased, gemma4:26b) are not included in
+this repository and are subject to their own licenses.
